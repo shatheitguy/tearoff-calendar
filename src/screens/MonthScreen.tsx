@@ -204,7 +204,9 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay, onLongPressDay }: 
             {[0, 1, 2, 3, 4, 5, 6].map((c) => {
               const d = slots[r * 7 + c];
               const tint = <View style={[StyleSheet.absoluteFill, { backgroundColor: pal.ink, opacity: d ? tileOn : tileOff }]} />;
-              if (!d) return <View key={c} style={styles.box}>{tint}</View>;
+              // the same kind of element as a day tile: when a quick swipe turns the page, the tile under
+              // the finger must not be swapped for another kind (Android would drop the rest of the swipe)
+              if (!d) return <Pressable key={c} disabled accessible={false} style={styles.box}>{tint}</Pressable>;
               const d2 = extra[r * 7 + c];
               const n = d.getDate();
               const mk = marks?.[n - 1];

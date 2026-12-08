@@ -126,6 +126,18 @@ export function TearPad({
     return Math.min(1, Math.max(0, -(dx * x + dy * y) / len));
   };
   const revReady = useRef(false);
+  // a finger is down on the pad (from touch down to lift, whether or not it became a swipe)
+  const held = useRef(false);
+  // the page turn was completed by a new touch and the next page isn't drawn yet: the top layer
+  // still holds the sheet that just went, so it stays hidden until the new one is there
+  const stale = useRef(false);
+  // While a page is turning, a clear layer over the pad takes the next touch. The page under the
+  // finger is replaced when the turn completes, and Android drops a gesture whose view goes away,
+  // so a quick second swipe that landed on the page itself was lost.
+  // Its own small component: switching it redraws only the layer, not the whole pad (a render of
+  // every sheet right as the page starts to fly would make the throw stutter).
+  const shieldCtl = useRef<((on: boolean) => void) | null>(null);
+  const setShield = (on: boolean) => shieldCtl.current?.(on);
   const stickDrag = (p: number) => {
     stickP.current = p;
     if (revReady.current) drag.setValue({ x: off.current.x * (1 - p), y: off.current.y * (1 - p) });
@@ -225,10 +237,10 @@ export function TearPad({
     // shading strip along the fold, inside the flap, turned back to the fold's direction
     a.foldRot.setValue(-(theta + 180));
     a.foldX.setValue(-e);
-    a.torn.setValue(len > 4 ? 1 : 0);
+    a.torn.setValue(len > 1 ? 1 : 0);
     // the lifted sheet's shadow on the next one; kept light on white paper so it doesn't grey it out
     a.cast.setValue(Math.min(darkRef.current ? 0.2 : 0.09, len / diag / (darkRef.current ? 2 : 4)));
-    a.fade.setValue(len > diag * 1.6 ? Math.max(0, 1 - (len - diag * 1.6) / (diag * 0.5)) : 1);
+    a.fade.setValue(stale.current ? 0 : len > diag * 1.6 ? Math.max(0, 1 - (len - diag * 1.6) / (diag * 0.5)) : 1);
   };
 
   const reset = () => {
@@ -261,9 +273,36 @@ export function TearPad({
   useLayoutEffect(() => {
     if (rev) return;
     revReady.current = false;
-    reset();
     busy.current = false;
+    stale.current = false;
+    if (!held.current && !turning.current) setShield(false);
+    // A quick second swipe already under way (it began while the last page was still going): it
+    // carries on with the page now on top instead of being cut off by laying the sheet flat.
+    if (held.current && mode.current !== 'none') {
+      a.fade.setValue(1);
+      if (mode.current === 'stick') {
+        if (revKey !== pageKey) setRevKey(pageKey);
+      } else if (mode.current === 'peel') {
+        const v = (drag as any).__getValue?.() ?? { x: 0, y: 0 };
+        layout(v.x, v.y);
+      } else {
+        reset(); // lays it flat and sets the mode to none: the finger hasn't decided yet
+        mode.current = 'wait';
+      }
+      return;
+    }
+    reset();
   }, [pageKey, size.w, size.h, rev]);
+  // The top sheet mounts in the same commit its fold values are first set, and those first values
+  // could be lost on launch: lay it flat once more after it is on screen.
+  const ready0 = size.w > 0 && size.h > 0;
+  useEffect(() => {
+    if (!ready0) return;
+    const id = requestAnimationFrame(() => {
+      if (mode.current === 'none' && !busy.current) reset();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [ready0]);
 
   /** The page turn still animating (1 tear, -1 stick back), if any. */
   const turning = useRef<0 | 1 | -1>(0);
@@ -278,6 +317,20 @@ export function TearPad({
   const finish = (dir: 1 | -1) => {
     mode.current = 'none';
     setRevKey(null); // batched with the page turn, so no stale reversed state can come back later
+    // The pad is free as soon as the turn is done, not once the next page is drawn (that took long
+    // enough for a quick second swipe to be over before it was noticed). Until it is drawn the top
+    // layer still holds the old sheet, so a swipe that starts meanwhile doesn't show it.
+    stale.current = true;
+    busy.current = false;
+    if (dir === 1) a.fade.setValue(0); // the torn sheet is gone
+    // if the page didn't change after all (nothing further to turn to), show the sheet again
+    setTimeout(() => {
+      if (!stale.current) return;
+      stale.current = false;
+      if (!held.current) setShield(false);
+      if (mode.current === 'none') reset();
+      else a.fade.setValue(1);
+    }, 600);
     onTurnRef.current(dir);
   };
   const onTurnRef = useRef(onTurn);
@@ -316,6 +369,7 @@ export function TearPad({
       // never takes the touch at the start (taps belong to the days); only notes where it began
       onStartShouldSetPanResponderCapture: (e) => {
         touch0.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+        held.current = true;
         trail.current = [];
         // Swiping again before the last page has gone: that turn completes now, so quick swipes
         // each turn a page instead of the second one being lost.
@@ -324,6 +378,8 @@ export function TearPad({
           turning.current = 0;
           drag.stopAnimation();
           finish(dir);
+          a.fade.setValue(0); // the sheet that was going is hidden until the next page is drawn
+          drag.setValue({ x: 0, y: 0 });
         }
         return false;
       },
@@ -358,68 +414,87 @@ export function TearPad({
         if (mode.current === 'peel') drag.setValue({ x: g.dx, y: g.dy });
       },
       onPanResponderRelease: (e) => {
-        sample(e);
-        const g = { ...moved(e), ...velocity() };
-        const { w, h } = sz.current;
-        const diag = Math.hypot(w, h) || 800;
-        if (mode.current === 'wait' && !decide(g.dx, g.dy, true)) {
-          mode.current = 'none'; // a tap: nothing to do
-          return;
-        }
-        if (mode.current === 'stick') {
-          const now = Math.max(stickP.current, stickProgress(g.dx, g.dy));
-          const settle = () => {
-            // wait for the reversed layers if the swipe was quicker than a render
-            if (!revReady.current) {
-              revReady.current = true;
-              stickDrag(now);
-            }
-          };
-          settle();
-          busy.current = true;
-          const speed = -(g.vx * stickDir.current.x + g.vy * stickDir.current.y); // along the swipe
-          if (now > 0.45 || speed > FLICK) {
-            // unfold the rest of the way and press it flat; the tick goes with the release, not after
-            tick();
-            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 320 * (1 - now) + 140, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(turnAfter(-1));
-          } else {
-            // not far enough: it folds away again
-            Animated.timing(drag, { toValue: off.current, duration: 200 + 260 * now, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => {
-              busy.current = false;
-              setRevKey(null);
-            });
-          }
-          return;
-        }
-        const d = Math.hypot(g.dx, g.dy) || 1;
-        const speed = (g.vx * g.dx + g.vy * g.dy) / d; // along the pull
-        const pulledFar = d > diag * 1.1;
-        // a swipe up or to the right never tears the page off: those directions stick the last one back
-        if (!isBack(g.dx, g.dy) && (speed > FLICK || pulledFar)) {
-          // rip: carry on in the same direction until the sheet is off the pad
-          busy.current = true;
-          tick();
-          const k = (diag * 2.3) / d;
-          Animated.timing(drag, {
-            toValue: { x: g.dx * k, y: g.dy * k },
-            duration: Math.max(200, 420 - speed * 120),
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: false,
-          }).start(turnAfter(1));
-        } else {
-          // let go slowly: the paper settles back onto the pad
-          // let go slowly: the paper settles back flat, easing in without overshooting the corner
-          Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 260 + Math.min(180, d * 0.4), easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
-            if (!busy.current) mode.current = 'none';
-          });
+        try {
+          release(e);
+        } finally {
+          setShield(turning.current !== 0);
         }
       },
       onPanResponderTerminate: () => {
-        Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
-        if (mode.current === 'stick') setRevKey(null);
+        setShield(turning.current !== 0);
+        terminate();
       },
     }),
   ).current;
+  /** The finger came off the pad (a tap too): the clear layer goes once nothing is turning. */
+  function lift(e: { nativeEvent: { touches: readonly unknown[] } }) {
+    if (e.nativeEvent.touches.length > 0) return;
+    held.current = false;
+    if (!turning.current) setShield(false);
+  }
+  function release(e: Ev) {
+    held.current = false;
+    sample(e);
+    const g = { ...moved(e), ...velocity() };
+    const { w, h } = sz.current;
+    const diag = Math.hypot(w, h) || 800;
+    if (mode.current === 'wait' && !decide(g.dx, g.dy, true)) {
+      mode.current = 'none'; // a tap: nothing to do
+      return;
+    }
+    if (mode.current === 'stick') {
+      const now = Math.max(stickP.current, stickProgress(g.dx, g.dy));
+      const settle = () => {
+        // wait for the reversed layers if the swipe was quicker than a render
+        if (!revReady.current) {
+          revReady.current = true;
+          stickDrag(now);
+        }
+      };
+      settle();
+      busy.current = true;
+      const speed = -(g.vx * stickDir.current.x + g.vy * stickDir.current.y); // along the swipe
+      if (now > 0.45 || speed > FLICK) {
+        // unfold the rest of the way and press it flat; the tick goes with the release, not after
+        tick();
+        Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 320 * (1 - now) + 140, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(turnAfter(-1));
+      } else {
+        // not far enough: it folds away again
+        Animated.timing(drag, { toValue: off.current, duration: 200 + 260 * now, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => {
+          busy.current = false;
+          setRevKey(null);
+        });
+      }
+      return;
+    }
+    const d = Math.hypot(g.dx, g.dy) || 1;
+    const speed = (g.vx * g.dx + g.vy * g.dy) / d; // along the pull
+    const pulledFar = d > diag * 1.1;
+    // a swipe up or to the right never tears the page off: those directions stick the last one back
+    if (!isBack(g.dx, g.dy) && (speed > FLICK || pulledFar)) {
+      // rip: carry on in the same direction until the sheet is off the pad
+      busy.current = true;
+      tick();
+      const k = (diag * 2.3) / d;
+      Animated.timing(drag, {
+        toValue: { x: g.dx * k, y: g.dy * k },
+        duration: Math.max(200, 420 - speed * 120),
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }).start(turnAfter(1));
+    } else {
+      // let go slowly: the paper settles back onto the pad
+      // let go slowly: the paper settles back flat, easing in without overshooting the corner
+      Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 260 + Math.min(180, d * 0.4), easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
+        if (!busy.current) mode.current = 'none';
+      });
+    }
+  }
+  function terminate() {
+    held.current = false;
+    Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    if (mode.current === 'stick') setRevKey(null);
+  }
 
   const abs = StyleSheet.absoluteFill;
   const crumple = (o: -1 | 0 | 1) =>
@@ -442,6 +517,8 @@ export function TearPad({
       <View
         style={[{ userSelect: 'none' } as any, fill && { flex: 1 }]}
         ref={padRef}
+        onTouchEnd={lift}
+        onTouchCancel={lift}
         onLayout={(e) => {
           setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
           measure();
@@ -532,7 +609,9 @@ export function TearPad({
                     leave the returning sheet stuck halfway. The previous sheet is laid over it instead. */}
                 {render(0, H)}
                 {crumple(0)}
-                <View pointerEvents={rev ? 'auto' : 'none'} style={[abs, { backgroundColor: pal.paper, opacity: rev ? 1 : 0 }]}>
+                {/* never takes touches: it goes away the moment a stick completes, and a quick next swipe
+                    that landed on it would be dropped with it. The page below stays mounted. */}
+                <View pointerEvents="none" style={[abs, { backgroundColor: pal.paper, opacity: rev ? 1 : 0 }]}>
                   {(warm || rev) && render(-1, H)}
                   {(warm || rev) && crumple(-1)}
                 </View>
@@ -542,6 +621,9 @@ export function TearPad({
                 pointerEvents="none"
                 style={{
                   position: 'absolute', left: L / 2 - W / 2, top: L / 2 - H / 2, width: W, height: H, overflow: 'hidden',
+                  // only there while a corner is lifted: if the fold values ever lag behind (they start at 0,
+                  // which lays the flap right over the page), the page still shows instead of a blank back
+                  opacity: a.torn,
                   transform: [{ translateX: a.flapX }, { rotate: deg(a.flapRot) }],
                 }}
               >
@@ -568,6 +650,8 @@ export function TearPad({
           </Animated.View>
         )}
 
+        <Shield ctl={shieldCtl} />
+
         {/* ragged stubs left in the binding by the sheets already torn off */}
         {/* The strip with the punched holes stays on the wires when a sheet tears off below them,
             so a peel never lifts paper out from under the springs. */}
@@ -582,6 +666,13 @@ export function TearPad({
     </View>
     </TearGuard.Provider>
   );
+}
+
+/** A clear layer over the pad that takes touches while switched on. */
+function Shield({ ctl }: { ctl: React.MutableRefObject<((on: boolean) => void) | null> }) {
+  const [on, setOn] = useState(false);
+  ctl.current = setOn;
+  return <View pointerEvents={on ? 'auto' : 'none'} style={StyleSheet.absoluteFill} collapsable={false} />;
 }
 
 const styles = StyleSheet.create({

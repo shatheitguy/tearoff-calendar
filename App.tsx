@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StoreProvider, EventItem } from './src/store';
@@ -29,6 +29,9 @@ function Main() {
   const [screen, setScreen] = useState<Screen>(settings.view === 'last' ? settings.lastView : settings.view);
   const [selected, setSelected] = useState(startOfDay(new Date()));
   const [anchor, setAnchor] = useState(startOfMonth(new Date()));
+  // the month a quick second swipe turns from: two turns can land before the screen redraws
+  const anchorRef = useRef(anchor);
+  anchorRef.current = anchor;
   const [overlay, setOverlay] = useState<Overlay>(null);
   useEffect(() => {
     if ((screen === 'month' || screen === 'day') && screen !== settings.lastView) update({ lastView: screen });
@@ -63,7 +66,7 @@ function Main() {
       {screen === 'year' && (
         <YearScreen
           year={anchor.getFullYear()}
-          onChangeYear={(n) => setAnchor(new Date(anchor.getFullYear() + n, anchor.getMonth(), 1))}
+          onChangeYear={(n) => setAnchor((a) => new Date(a.getFullYear() + n, a.getMonth(), 1))}
           onOpenMonth={(m) => {
             setAnchor(m);
             setSelected(m.getMonth() === new Date().getMonth() && m.getFullYear() === new Date().getFullYear() ? startOfDay(new Date()) : m);
@@ -82,7 +85,8 @@ function Main() {
           {...nav}
           anchor={anchor}
           onChangeMonth={(n) => {
-            const m = addMonths(anchor, n);
+            const m = addMonths(anchorRef.current, n);
+            anchorRef.current = m;
             setAnchor(m);
             setSelected(m);
           }}

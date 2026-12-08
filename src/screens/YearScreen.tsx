@@ -39,9 +39,15 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   const busy = useRef(false);
   const start = useRef(0);
 
+  // The year the deck shows is its own: the app's year can trail behind during quick swipes, and
+  // drawing from it put the wrong card on top (a blank for a moment) or turned a year twice.
+  const [cur, setCur] = useState(p.year);
+  const reported = useRef(p.year);
   // the year moved from outside (Today): jump there
   useEffect(() => {
-    if (!busy.current && posNow.current !== p.year - anchor) {
+    if (p.year !== reported.current && !busy.current) {
+      reported.current = p.year;
+      setCur(p.year);
       posNow.current = p.year - anchor;
       pos.setValue(posNow.current);
     }
@@ -60,8 +66,12 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
     const anim = d
       ? Animated.timing(pos, { toValue: to, duration: Math.max(160, 300 - speed * 80), easing: Easing.out(Easing.cubic), useNativeDriver: true })
       : Animated.spring(pos, { toValue: to, useNativeDriver: true, tension: 170, friction: 20 });
-    pending.current = { to, d };
-    anim.start(complete);
+    const mine = { to, d };
+    pending.current = mine;
+    // a late callback from an older throw must not land the newer one
+    anim.start(() => {
+      if (pending.current === mine) complete();
+    });
   };
   /** The throw (or settle) still running, completed by its animation or by the next touch. */
   const pending = useRef<{ to: number; d: number } | null>(null);
@@ -71,14 +81,22 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
     pending.current = null;
     posNow.current = was.to;
     busy.current = false;
-    if (was.d) onChangeRef.current(was.d);
+    const yr = anchor + was.to;
+    if (yr !== reported.current) {
+      const d = yr - reported.current;
+      reported.current = yr;
+      setCur(yr);
+      onChangeRef.current(d);
+    }
   };
   /** Swiping again before the card has landed: it lands now, so every quick swipe turns a year. */
   const hurry = () => {
-    if (!pending.current) return;
+    const was = pending.current;
+    if (!was) return;
+    // stopping the animation can run complete() at once, so the target is read first
     pos.stopAnimation();
-    pos.setValue(pending.current.to);
-    complete();
+    pos.setValue(was.to);
+    if (pending.current === was) complete();
   };
   const step = (d: -1 | 1) => {
     hurry();
@@ -101,6 +119,7 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (_, g) => {
         start.current = posNow.current;
+        setOpened(true); // swiping straight away: draw the neighbours now
         // held below the card's middle, it tilts the other way
         grip.setValue(g.y0 > topY.current + (boxRef.current.card * scaleRef.current) / 2 ? -1 : 1);
       },
@@ -121,18 +140,14 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   scaleRef.current = scale;
 
   // the years either side are drawn just after this one is on screen, so the view opens at once
-  // and after a turn, the one new neighbour is drawn once you pause (the year you came from stays)
-  const [warm, setWarm] = useState(NaN);
-  const came = useRef(p.year);
+  // (the years either side are cheap to draw, so after that they are always there to swipe to)
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
-    const id = setTimeout(() => {
-      came.current = p.year;
-      setWarm(p.year);
-    }, 350);
+    const id = setTimeout(() => setOpened(true), 200);
     return () => clearTimeout(id);
-  }, [p.year]);
+  }, []);
   // drawn bottom to top: earlier years lie on top
-  const years = [p.year + 1, p.year, p.year - 1].filter((y) => y === p.year || y === came.current || warm === p.year);
+  const years = opened ? [cur + 1, cur, cur - 1] : [cur];
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <Wall dark={t.dark} />
@@ -166,7 +181,7 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
           {years.map((y) => {
             const rel = Animated.add(pos, anchor - y);
             const out = rel.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
-            const top = y === p.year;
+            const top = y === cur;
             return (
               <Animated.View
                 key={y}
@@ -199,6 +214,15 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   );
 }
 
+/** The panchangam month changes per month, kept: worked out once per year and city. */
+const MARKS = new Map<string, ReturnType<typeof monthMarks>>();
+function marksOf(y: number, m: number, city: Parameters<typeof monthMarks>[2]) {
+  const key = `${y}|${m}|${city.id}`;
+  let v = MARKS.get(key);
+  if (!v) MARKS.set(key, (v = monthMarks(y, m, city)));
+  return v;
+}
+
 /** Special days per year (and city), kept: they're the slow part of drawing a year. */
 const HOLS = new Map<string, [number, Holiday[]][][]>();
 
@@ -210,6 +234,9 @@ const YearSheet = React.memo(function YearSheet({ y, onOpenMonth }: { y: number;
   const pal = paperPalette(t.dark);
   const { frame, band, bandText } = printInk(t.dark);
   const monthW = L.split ? '16.66%' : L.wide ? '25%' : '33.33%';
+  const fs = L.wide ? 12 : 9; // day numbers
+  const lh = L.wide ? 22 : 16; // one week row
+  const ring = lh - 1;
   const today = new Date();
   // Every special day of the year, per month (index 0 = Jan), as [day, holidays].
   const hols = useMemo(() => {
@@ -255,7 +282,7 @@ const YearSheet = React.memo(function YearSheet({ y, onOpenMonth }: { y: number;
                 const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
                 while (cells.length < 42) cells.push(null);
                 const redDays = new Set(hols[m].filter(([, h]) => h.some((x) => x.major)).map(([d]) => d));
-                const marks = s.tamilDate ? monthMarks(y, m + 1, city) : null;
+                const marks = s.tamilDate ? marksOf(y, m + 1, city) : null;
                 const tamilSpan = marks ? [...new Set(marks.map((k) => monthName(k.tamilMonth)))].join(' - ') : '';
                 const hijriSpan = s.hijri
                   ? [...new Set([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => pname(HIJRI_MONTHS[h.month - 1])))].join(' - ')
@@ -277,22 +304,26 @@ const YearSheet = React.memo(function YearSheet({ y, onOpenMonth }: { y: number;
                         <Text key={i} style={[styles.head, { color: i === 0 ? pal.red : frame }]} numberOfLines={1}>{h}</Text>
                       ))}
                     </View>
-                    {[0, 1, 2, 3, 4, 5].map((r) => (
-                      <View key={r} style={styles.row}>
-                        {[0, 1, 2, 3, 4, 5, 6].map((c) => {
-                          const n = cells[r * 7 + c];
-                          const tod = n != null && sameDay(new Date(y, m, n), today);
-                          const red = c === 0 || (n != null && redDays.has(n));
-                          const color = red ? pal.red : pal.ink;
-                          if (!tod) return <Text key={c} style={[styles.day, L.wide && { fontSize: 12 }, { color }]}>{n ?? ''}</Text>;
-                          return (
-                            <View key={c} style={[styles.cell, { borderColor: pal.red }]}>
-                              <Text style={[styles.num, L.wide && { fontSize: 12 }, { color }]}>{n}</Text>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    ))}
+                    {/* One text per weekday column, six lines tall: a month is 7 views instead of 42,
+                        which is what makes a year quick to draw. Today gets a ring laid over it. */}
+                    <View style={styles.row}>
+                      {[0, 1, 2, 3, 4, 5, 6].map((c) => {
+                        const col = [0, 1, 2, 3, 4, 5].map((r) => cells[r * 7 + c]);
+                        const todayRow = col.findIndex((n) => n != null && sameDay(new Date(y, m, n), today));
+                        return (
+                          <View key={c} style={{ flex: 1 }}>
+                            {todayRow >= 0 && <View style={[styles.ring, { top: todayRow * lh + (lh - ring) / 2, width: ring, height: ring, marginLeft: -ring / 2, borderColor: pal.red }]} />}
+                            <Text style={[styles.col, { fontSize: fs, lineHeight: lh, color: c === 0 ? pal.red : pal.ink }]}>
+                              {col.map((n, r) => (
+                                <Text key={r} style={n != null && c !== 0 && redDays.has(n) ? { color: pal.red } : null}>
+                                  {(n ?? ' ') + (r < 5 ? '\n' : '')}
+                                </Text>
+                              ))}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
                     {/* the month's special days, printed small */}
                     <Text style={[styles.legend, { color: pal.faint }]} numberOfLines={L.wide ? 3 : 2}>
                       {hols[m].map(([d, h]) => `${h[0].emoji}${d}`).join('  ')}
@@ -324,6 +355,7 @@ const styles = StyleSheet.create({
   head: { flex: 1, fontSize: 7, fontWeight: '900', textAlign: 'center', marginTop: 2 },
   cell: { flex: 1, aspectRatio: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 99, borderColor: 'transparent', borderWidth: 1.5 },
   num: { fontSize: 9, fontWeight: '800' },
-  day: { flex: 1, aspectRatio: 1, fontSize: 9, fontWeight: '800', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
+  col: { fontWeight: '800', textAlign: 'center', includeFontPadding: false },
+  ring: { position: 'absolute', left: '50%', borderRadius: 99, borderWidth: 1.5 },
   legend: { fontSize: 7, lineHeight: 10, marginTop: 2, minHeight: 20 },
 });

@@ -108,6 +108,9 @@ export function DailyPageScreen(p: NavProps & { onBack: () => void; onTimeline: 
   const L = useLayout();
   const insets = useSafeAreaInsets();
   const day = startOfDay(p.selected);
+  // the day a quick second swipe turns from: two turns can land before the screen redraws
+  const dayRef = useRef(day);
+  dayRef.current = day;
   const pal = paperPalette(t.dark);
 
   const pageW = Math.min(L.width - 24, L.wide ? 620 : 9999);
@@ -132,7 +135,10 @@ export function DailyPageScreen(p: NavProps & { onBack: () => void; onTimeline: 
           fill
           dark={t.dark}
           pageKey={day.getTime()}
-          onTurn={(dir) => p.onSelect(addDays(day, dir))}
+          onTurn={(dir) => {
+            dayRef.current = addDays(dayRef.current, dir);
+            p.onSelect(dayRef.current);
+          }}
           used={(o) => addDays(day, o) < startOfDay(new Date())}
           style={{ width: pageW }}
           left={daysLeftInYear(day)}
