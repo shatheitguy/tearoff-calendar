@@ -17,6 +17,7 @@ import { SettingsProvider, useSettings } from './src/settings';
 import { OverlayContext } from './src/overlay';
 import { usePrayerNotifications, useReminders } from './src/reminders';
 import { useAutoUpdateCheck } from './src/updates';
+import { UpdateProgress } from './src/screens/UpdateProgress';
 
 type Screen = 'year' | 'month' | 'day';
 type Overlay = null | { kind: 'detail'; item: EventItem } | { kind: 'edit'; item?: EventItem; start?: Date; entry?: EventKind } | { kind: 'calendars' } | { kind: 'settings' };
@@ -110,6 +111,7 @@ function Main() {
       />
       <CalendarsSheet visible={overlay?.kind === 'calendars'} onClose={() => setOverlay(null)} />
       <SettingsSheet visible={overlay?.kind === 'settings'} onClose={() => setOverlay(null)} />
+      <UpdateProgress />
     </OverlayContext.Provider>
   );
 }

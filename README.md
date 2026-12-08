@@ -1,6 +1,11 @@
 # Calender
 
-**Website:** <https://shatheitguy.github.io/tearoff-calendar/> · **Download for Android:** [Calender.apk](https://github.com/shatheitguy/tearoff-calendar/releases/latest/download/Calender.apk)
+[![Latest release](https://img.shields.io/github/v/release/shatheitguy/tearoff-calendar?label=latest&color=d32f2f)](https://github.com/shatheitguy/tearoff-calendar/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/shatheitguy/tearoff-calendar/total?color=555)](https://github.com/shatheitguy/tearoff-calendar/releases)
+[![Website](https://img.shields.io/badge/website-online-2e7d32)](https://shatheitguy.github.io/tearoff-calendar/)
+[![Platform](https://img.shields.io/badge/Android-7%2B-3ddc84?logo=android&logoColor=white)](https://github.com/shatheitguy/tearoff-calendar/releases/latest/download/Calender.apk)
+
+**[Download for Android](https://github.com/shatheitguy/tearoff-calendar/releases/latest/download/Calender.apk)** · **[Website](https://shatheitguy.github.io/tearoff-calendar/)** · **[Try it in the browser](https://shatheitguy.github.io/tearoff-calendar/app/)** · [Release notes](https://github.com/shatheitguy/tearoff-calendar/releases) · [Report a problem](https://github.com/shatheitguy/tearoff-calendar/issues/new)
 
 A paper calendar for **Android phones, tablets and iPhone**: a daily tear-off pad and a printed wall month on paper that follows light and dark mode. Tear today's page off, stick yesterday back, add events, reminders, birthdays and notes, and keep it **in sync both ways with iCloud Calendar**.
 

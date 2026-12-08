@@ -4,6 +4,8 @@
 
 import { useEffect } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
+import * as LegacyFS from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { tr } from './i18n';
@@ -56,9 +58,69 @@ function offer(r: Release, onLater?: () => void) {
     tr('Version {v} is ready to download.', { v: r.version }) + `\n${tr('You have {v}.', { v: currentVersion() })}`,
     [
       { text: tr('Later'), style: 'cancel', onPress: onLater },
-      { text: tr('Download'), onPress: () => Linking.openURL(r.url).catch(() => {}) },
+      { text: tr('Download'), onPress: () => void downloadAndInstall(r) },
     ],
   );
+}
+
+// --- download progress, shown by <UpdateProgress /> ---------------------------------------------
+export type DownloadState = { version: string; progress: number } | null;
+let state: DownloadState = null;
+const listeners = new Set<(s: DownloadState) => void>();
+const setState = (s: DownloadState) => {
+  state = s;
+  listeners.forEach((l) => l(s));
+};
+export function onDownload(l: (s: DownloadState) => void) {
+  listeners.add(l);
+  l(state);
+  return () => void listeners.delete(l);
+}
+let job: LegacyFS.DownloadResumable | null = null;
+export function cancelDownload() {
+  job?.cancelAsync().catch(() => {});
+  job = null;
+  setState(null);
+}
+
+/**
+ * Like other apps: the APK downloads inside the app (with a progress bar), then Android's own
+ * installer opens on it. If anything goes wrong, the browser download is the fallback.
+ */
+export async function downloadAndInstall(r: Release) {
+  if (!/\.apk(\?|$)/i.test(r.url)) {
+    Linking.openURL(r.url).catch(() => {});
+    return;
+  }
+  if (state) return; // already downloading
+  const file = `${LegacyFS.cacheDirectory}Calender-${r.version}.apk`;
+  setState({ version: r.version, progress: 0 });
+  try {
+    await LegacyFS.deleteAsync(file, { idempotent: true });
+    job = LegacyFS.createDownloadResumable(r.url, file, {}, (p) => {
+      if (job && p.totalBytesExpectedToWrite > 0) setState({ version: r.version, progress: p.totalBytesWritten / p.totalBytesExpectedToWrite });
+    });
+    const done = await job.downloadAsync();
+    if (!job || !done) return; // cancelled
+    job = null;
+    setState({ version: r.version, progress: 1 });
+    const uri = await LegacyFS.getContentUriAsync(done.uri);
+    setState(null);
+    await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+      data: uri,
+      type: 'application/vnd.android.package-archive',
+      flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+    });
+  } catch {
+    const cancelled = !job && !state;
+    job = null;
+    setState(null);
+    if (cancelled) return;
+    Alert.alert(tr('Update available'), tr('Could not download the update.'), [
+      { text: tr('Cancel'), style: 'cancel' },
+      { text: tr('Open in browser'), onPress: () => Linking.openURL(r.url).catch(() => {}) },
+    ]);
+  }
 }
 
 /** Settings → Check for updates: always says what it found. */

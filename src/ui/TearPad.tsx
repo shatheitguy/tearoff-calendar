@@ -11,7 +11,7 @@
 // Sheets for dates already past are drawn crumpled: they've been torn off once.
 // Every frame only updates transforms on views that are cached as textures; nothing re-renders.
 
-import React, { ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, PanResponder, Platform, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { tick } from './haptic';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -78,6 +78,14 @@ export function TearPad({
   // Keyed by page, so it switches off in the same render the page turns.
   const [revKey, setRevKey] = useState<string | number | null>(null);
   const rev = revKey === pageKey;
+  // The hidden sheets (yesterday on top, today underneath) follow a turn once things are quiet,
+  // so a turn only rebuilds the two sheets you see and quick swipes stay light.
+  const [warmKey, setWarmKey] = useState(pageKey);
+  const warm = warmKey === pageKey;
+  useEffect(() => {
+    const id = setTimeout(() => setWarmKey(pageKey), 500);
+    return () => clearTimeout(id);
+  }, [pageKey]);
   const keyRef = useRef(pageKey);
   keyRef.current = pageKey;
   const sz = useRef(size);
@@ -257,6 +265,16 @@ export function TearPad({
     busy.current = false;
   }, [pageKey, size.w, size.h, rev]);
 
+  /** The page turn still animating (1 tear, -1 stick back), if any. */
+  const turning = useRef<0 | 1 | -1>(0);
+  const turnAfter = (dir: 1 | -1) => {
+    turning.current = dir;
+    return () => {
+      if (turning.current !== dir) return; // already completed by a new touch
+      turning.current = 0;
+      finish(dir);
+    };
+  };
   const finish = (dir: 1 | -1) => {
     mode.current = 'none';
     setRevKey(null); // batched with the page turn, so no stale reversed state can come back later
@@ -299,6 +317,14 @@ export function TearPad({
       onStartShouldSetPanResponderCapture: (e) => {
         touch0.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
         trail.current = [];
+        // Swiping again before the last page has gone: that turn completes now, so quick swipes
+        // each turn a page instead of the second one being lost.
+        if (turning.current) {
+          const dir = turning.current;
+          turning.current = 0;
+          drag.stopAnimation();
+          finish(dir);
+        }
         return false;
       },
       onMoveShouldSetPanResponder: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 6),
@@ -355,9 +381,7 @@ export function TearPad({
           if (now > 0.45 || speed > FLICK) {
             // unfold the rest of the way and press it flat; the tick goes with the release, not after
             tick();
-            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 320 * (1 - now) + 140, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
-              finish(-1);
-            });
+            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 320 * (1 - now) + 140, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(turnAfter(-1));
           } else {
             // not far enough: it folds away again
             Animated.timing(drag, { toValue: off.current, duration: 200 + 260 * now, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => {
@@ -381,7 +405,7 @@ export function TearPad({
             duration: Math.max(200, 420 - speed * 120),
             easing: Easing.out(Easing.quad),
             useNativeDriver: false,
-          }).start(({ finished }) => (finished ? finish(1) : (busy.current = false)));
+          }).start(turnAfter(1));
         } else {
           // let go slowly: the paper settles back onto the pad
           // let go slowly: the paper settles back flat, easing in without overshooting the corner
@@ -463,14 +487,14 @@ export function TearPad({
         </View>
 
         {/* next sheet waits underneath; it also gives the pad its height when not filling */}
-        <View style={[fill ? abs : null, styles.clip]} renderToHardwareTextureAndroid>
+        <View style={[fill ? abs : null, styles.clip]}>
           {/* Every sheet a swipe can need is built ahead and only shown or hidden: building one
               while the finger is moving stalled the start of the swipe. */}
           {render(1, H)}
           {crumple(1)}
           <View pointerEvents="none" style={[abs, { backgroundColor: pal.paper, opacity: rev ? 1 : 0 }]}>
-            {render(0, H)}
-            {crumple(0)}
+            {(warm || rev) && render(0, H)}
+            {(warm || rev) && crumple(0)}
           </View>
           <Animated.View pointerEvents="none" style={[styles.cast, { opacity: a.cast }]} />
         </View>
@@ -500,7 +524,6 @@ export function TearPad({
             >
               {/* the part of the sheet still flat on the pad */}
               <Animated.View
-                renderToHardwareTextureAndroid
                 shouldRasterizeIOS
                 style={{ position: 'absolute', left: L / 2 - W / 2, top: L / 2 - H / 2, width: W, height: H, transform: [{ translateX: a.pageX }, { rotate: deg(a.pageRot) }] }}
               >
@@ -510,14 +533,13 @@ export function TearPad({
                 {render(0, H)}
                 {crumple(0)}
                 <View pointerEvents={rev ? 'auto' : 'none'} style={[abs, { backgroundColor: pal.paper, opacity: rev ? 1 : 0 }]}>
-                  {render(-1, H)}
-                  {crumple(-1)}
+                  {(warm || rev) && render(-1, H)}
+                  {(warm || rev) && crumple(-1)}
                 </View>
               </Animated.View>
               {/* the folded part: back of the paper, mirrored across the fold */}
               <Animated.View
                 pointerEvents="none"
-                renderToHardwareTextureAndroid
                 style={{
                   position: 'absolute', left: L / 2 - W / 2, top: L / 2 - H / 2, width: W, height: H, overflow: 'hidden',
                   transform: [{ translateX: a.flapX }, { rotate: deg(a.flapRot) }],

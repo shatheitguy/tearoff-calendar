@@ -60,14 +60,28 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
     const anim = d
       ? Animated.timing(pos, { toValue: to, duration: Math.max(160, 300 - speed * 80), easing: Easing.out(Easing.cubic), useNativeDriver: true })
       : Animated.spring(pos, { toValue: to, useNativeDriver: true, tension: 170, friction: 20 });
-    anim.start(() => {
-      posNow.current = to;
-      busy.current = false;
-      if (d) onChangeRef.current(d);
-    });
+    pending.current = { to, d };
+    anim.start(complete);
+  };
+  /** The throw (or settle) still running, completed by its animation or by the next touch. */
+  const pending = useRef<{ to: number; d: number } | null>(null);
+  const complete = () => {
+    const was = pending.current;
+    if (!was) return;
+    pending.current = null;
+    posNow.current = was.to;
+    busy.current = false;
+    if (was.d) onChangeRef.current(was.d);
+  };
+  /** Swiping again before the card has landed: it lands now, so every quick swipe turns a year. */
+  const hurry = () => {
+    if (!pending.current) return;
+    pos.stopAnimation();
+    pos.setValue(pending.current.to);
+    complete();
   };
   const step = (d: -1 | 1) => {
-    if (busy.current) return;
+    hurry();
     start.current = posNow.current;
     go(d);
   };
@@ -79,7 +93,11 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   boxRef.current = box;
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => !busy.current && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+      onStartShouldSetPanResponderCapture: () => {
+        hurry();
+        return false;
+      },
+      onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (_, g) => {
         start.current = posNow.current;
@@ -103,12 +121,18 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   scaleRef.current = scale;
 
   // the years either side are drawn just after this one is on screen, so the view opens at once
-  const [both, setBoth] = useState(false);
+  // and after a turn, the one new neighbour is drawn once you pause (the year you came from stays)
+  const [warm, setWarm] = useState(NaN);
+  const came = useRef(p.year);
   useEffect(() => {
-    const id = setTimeout(() => setBoth(true), 350);
+    const id = setTimeout(() => {
+      came.current = p.year;
+      setWarm(p.year);
+    }, 350);
     return () => clearTimeout(id);
-  }, []);
-  const years = both ? [p.year + 1, p.year, p.year - 1] : [p.year]; // drawn bottom to top: earlier years lie on top
+  }, [p.year]);
+  // drawn bottom to top: earlier years lie on top
+  const years = [p.year + 1, p.year, p.year - 1].filter((y) => y === p.year || y === came.current || warm === p.year);
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <Wall dark={t.dark} />
@@ -147,7 +171,6 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
               <Animated.View
                 key={y}
                 pointerEvents={top ? 'auto' : 'none'}
-                renderToHardwareTextureAndroid
                 onLayout={top ? (e) => {
                   const card = e.nativeEvent.layout.height;
                   if (card !== boxRef.current.card) setBox((b) => ({ ...b, card }));
