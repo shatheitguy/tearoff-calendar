@@ -156,9 +156,9 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
 
   const dark = t.dark;
   const { paper, ink, faint, rule, red, banner, border, desk } = paperPalette(dark);
-  const { frame: blue, band } = printInk(dark);
-  // the same thin accent wash the month sheet's tiles use, so both pages look printed together
-  const wash = <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: blue, opacity: dark ? 0.12 : 0.08 }]} />;
+  const { frame: blue, band, bandText } = printInk(dark);
+  // the same faint ink tint the month sheet's tiles use, so both pages look printed together
+  const wash = <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ink, opacity: dark ? 0.05 : 0.035 }]} />;
   const sunday = date.getDay() === 0;
   const hol = holidaysOn(date.getFullYear(), date.getMonth() + 1, date.getDate(), city, s.hijriAdjust);
   const ny = isNewYear(date);
@@ -271,7 +271,7 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
               <View style={styles.banner}>
                 {/* accent band, like the month sheet's weekday row */}
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: band, opacity: 1 }]} />
-                <Text style={styles.bannerText} numberOfLines={1}>
+                <Text style={[styles.bannerText, { color: bandText }]} numberOfLines={1}>
                   {data.pan.observances.map((o) => `${o.ta} · ${o.en}`).join('   ')}
                 </Text>
               </View>

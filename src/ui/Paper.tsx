@@ -2,13 +2,17 @@
 // Light mode is cream paper with dark ink; dark mode is a dark sheet with light ink.
 
 import React from 'react';
-import { Image, Platform, PlatformColor, StyleSheet, View } from 'react-native';
+import { Image, Platform, PlatformColor, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { hasSystemAccent } from '../theme';
 import { LinearGradient } from 'expo-linear-gradient';
 
 export const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, "Times New Roman", serif' });
 const GRAIN = require('../../assets/paper-grain.png');
-const WIRE = require('../../assets/binding-wire.png');
+const LOOP = require('../../assets/binding-loop.png');
+const LOOP_DARK = require('../../assets/binding-loop-dark.png');
+const LOOP_W = 12; // tile width (pt) at scale 1; the loop itself is about 6.5 wide
+const LOOP_H = 22;
+const PITCH = 15; // loop to loop, so there is a clear gap of paper between them
 
 export function paperPalette(dark: boolean) {
   return dark
@@ -30,13 +34,15 @@ export function paperPalette(dark: boolean) {
  * The printing colour (frame, header band, day numbers). Follows the system accent
  * (Material You on Android 12+); otherwise the system red the rest of the app uses.
  */
-export function printInk(dark: boolean): { frame: string; band: string } {
+export function printInk(dark: boolean): { frame: string; band: string; bandText: string } {
   if (hasSystemAccent) {
     const pc = (n: string) => PlatformColor(`@android:color/${n}`) as unknown as string;
-    return dark ? { frame: pc('system_accent1_200'), band: pc('system_accent1_800') } : { frame: pc('system_accent1_600'), band: pc('system_accent1_600') };
+    // Bands use the same shade as everything else (some phones' deep accent tones are a different hue);
+    // in dark mode that shade is light, so the band's text is dark.
+    return dark ? { frame: pc('system_accent1_200'), band: pc('system_accent1_200'), bandText: '#1C1A17' } : { frame: pc('system_accent1_600'), band: pc('system_accent1_600'), bandText: '#FFFFFF' };
   }
   // no user colour to read (iOS, web, Android before 12): the same system red the app's buttons use
-  return dark ? { frame: '#FF453A', band: '#7E1D18' } : { frame: '#FF3B30', band: '#FF3B30' };
+  return dark ? { frame: '#FF453A', band: '#FF453A', bandText: '#1C1A17' } : { frame: '#FF3B30', band: '#FF3B30', bandText: '#FFFFFF' };
 }
 
 /** Paper fibres and a faint aged edge; put first inside a sheet with overflow hidden. */
@@ -87,21 +93,31 @@ export const inkBleed = (color: string) =>
   /^#[0-9a-f]{8}$/i.test(color) ? { textShadowColor: color, textShadowRadius: 1.2, textShadowOffset: { width: 0, height: 0 } } : {};
 
 /**
- * Twin-wire spiral binding across the top of the sheet, like a wall calendar: a rendered metal
- * wire tile (loops, punched holes, shadow on the paper) repeated across the width. It overlaps
- * the sheet's top edge; put it just before the sheet.
+ * Twin-wire binding across the top of the sheet, like a wall calendar: each loop is two wire
+ * rings that come over the top edge and go down into one square punched hole, with paper
+ * showing between the loops. It overlaps the sheet's top edge; put it just before the sheet.
  */
 export function Binding({ dark }: { dark: boolean; rings?: number[] }) {
+  const [w, setW] = React.useState(0);
+  // bigger wire on a tablet, as on a big wall calendar; the paper edge stays at 10 pt from the top
+  const k = useWindowDimensions().width >= 700 ? 1.45 : 1;
+  const lw = LOOP_W * k;
+  const pitch = PITCH * k;
+  const n = w > 0 ? Math.max(1, Math.floor((w - 10 - lw) / pitch) + 1) : 0;
+  const x0 = (w - ((n - 1) * pitch + lw)) / 2; // centred, the same margin at both ends
+  const top = 10 - 10 * k;
   return (
-    <View style={styles.binding} pointerEvents="none">
-      <Image source={WIRE} resizeMode="repeat" style={[styles.wire, dark && { opacity: 0.92 }]} />
+    <View style={styles.binding} pointerEvents="none" onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      {Array.from({ length: n }, (_, i) => (
+        <Image key={i} source={dark ? LOOP_DARK : LOOP} style={[styles.loop, { left: x0 + i * pitch, top, width: lw, height: LOOP_H * k }]} />
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  binding: { height: 22, marginTop: 8, marginBottom: -12, zIndex: 10, elevation: 10, paddingHorizontal: 4 },
-  wire: { width: '100%', height: 22 },
+  binding: { height: 22, marginTop: 8, marginBottom: -12, zIndex: 10, elevation: 10 },
+  loop: { position: 'absolute', top: 0, width: LOOP_W, height: 22 },
   grain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   curl: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 34 },
 });

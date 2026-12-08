@@ -139,7 +139,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
         </Group>
 
         <Group footer={existing?.recurring ? tr('This is a repeating event. Changes apply to every event in the series.') : undefined}>
-          <Row label={tr('All-day')} right={<Switch value={allDay} onValueChange={toggleAllDay} trackColor={{ true: '#34C759', false: t.fill }} />} />
+          <Row label={tr('All-day')} right={<Switch value={allDay} onValueChange={toggleAllDay} trackColor={{ true: t.accent, false: t.fill }} thumbColor="#FFFFFF" />} />
           <DateRow t={t} label={tr('Starts')} value={start} allDay={allDay} which="start" open={open} toggle={toggle} onChange={changeStart} />
           <DateRow t={t} label={tr('Ends')} value={end} allDay={allDay} which="end" open={open} toggle={toggle} onChange={setEnd} invalid={invalid} />
         </Group>

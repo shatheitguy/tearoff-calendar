@@ -2,13 +2,15 @@
 // the daily page shows just the date until the user turns extras on.
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { AppState } from 'react-native';
+import { Appearance, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Lang, setLang, systemLang } from './i18n';
 import { autoCity, cityById, City, systemZone } from './lib/cities';
 
 export interface Settings {
   language: 'system' | Lang;
+  /** Light or dark paper; 'system' follows the phone. */
+  theme: 'system' | 'light' | 'dark';
   /** 'auto' follows the phone's time zone. */
   cityId: 'auto' | string;
   tamilDate: boolean;
@@ -26,7 +28,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  language: 'system', cityId: 'auto',
+  language: 'system', theme: 'system', cityId: 'auto',
   tamilDate: false, panchang: false, hijri: false, hijriAdjust: 0,
   prayer: false, prayerNotify: false, prayerMethod: 'auto', asrSchool: 0,
   dailyPage: true,
@@ -75,6 +77,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, []);
+
+  // The whole app (and system dialogs) follow this; useColorScheme() reports the override.
+  useEffect(() => {
+    Appearance.setColorScheme(settings.theme === 'system' ? 'unspecified' : settings.theme);
+  }, [settings.theme]);
 
   const lang = settings.language === 'system' ? systemLang() : settings.language;
   setLang(lang); // before children render, so formatters see it

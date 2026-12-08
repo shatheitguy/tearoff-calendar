@@ -21,7 +21,7 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   const L = useLayout();
   const { settings: s, city, lang } = useSettings();
   const pal = paperPalette(t.dark);
-  const { frame, band } = printInk(t.dark);
+  const { frame, band, bandText } = printInk(t.dark);
   const monthW = L.split ? '16.66%' : L.wide ? '25%' : '33.33%';
   const [dir, setDir] = useState(1);
   const today = new Date();
@@ -76,10 +76,10 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
               <PaperGrain dark={t.dark} />
               <View style={[styles.frameInner, { borderColor: frame }]}>
                 <View style={[styles.band, { backgroundColor: band }]}>
-                  <Text style={styles.bandYear}>{y}</Text>
+                  <Text style={[styles.bandYear, { color: bandText }, { color: bandText }]}>{y}</Text>
                   <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                    {!!tamilYears && <Text style={styles.bandNote} numberOfLines={1} adjustsFontSizeToFit>{tamilYears + ' வருடம்'}</Text>}
-                    {!!hijriYears && <Text style={styles.bandNote} numberOfLines={1}>{hijriYears}</Text>}
+                    {!!tamilYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{tamilYears + ' வருடம்'}</Text>}
+                    {!!hijriYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1}>{hijriYears}</Text>}
                   </View>
                 </View>
 
@@ -104,7 +104,7 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
                         accessibilityLabel={MONTHS[m]}
                       >
                         <View style={[styles.monthBand, { backgroundColor: band }]}>
-                          <Text style={styles.monthName} numberOfLines={1}>{lang === 'en' ? MONTHS[m].toUpperCase() : MONTHS[m]}</Text>
+                          <Text style={[styles.monthName, { color: bandText }, { color: bandText }]} numberOfLines={1}>{lang === 'en' ? MONTHS[m].toUpperCase() : MONTHS[m]}</Text>
                         </View>
                         {!!tamilSpan && <Text style={[styles.sub, { color: frame }]} numberOfLines={1} adjustsFontSizeToFit>{tamilSpan}</Text>}
                         {!!hijriSpan && <Text style={[styles.sub, { color: pal.faint }]} numberOfLines={1} adjustsFontSizeToFit>{hijriSpan}</Text>}

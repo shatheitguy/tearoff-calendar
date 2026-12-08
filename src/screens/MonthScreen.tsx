@@ -100,7 +100,7 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
   const store = useStore();
   const { settings: s, city, lang } = useSettings();
   const pal = paperPalette(t.dark);
-  const { frame, band } = printInk(t.dark);
+  const { frame, band, bandText } = printInk(t.dark);
   const y = anchor.getFullYear();
   const m = anchor.getMonth();
   const today = new Date();
@@ -139,9 +139,10 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
   const showArabicWeek = s.hijri && lang !== 'ar';
   const notes = [tamilSpan, hijriSpan, tamilYear ? tamilYear.ta + ' வருடம்' : ''].filter(Boolean).join('  ·  ');
 
-  // Watercolour tiles: the accent laid on thinly, a little deeper towards the bottom of the sheet,
-  // never quite the same twice. Opacity on an accent-filled layer, so it works with system colours.
-  const wash = (r: number, c: number) => (t.dark ? 0.1 : 0.07) + r * (t.dark ? 0.035 : 0.045) + (((r * 7 + c) * 37) % 9) * 0.012;
+  // Plain printed tiles: the paper shows through as thin gutters between them, each tile just a
+  // whisper of ink darker. Days from other months are greyed a little more, as printers do.
+  const tileOn = t.dark ? 0.05 : 0.035;
+  const tileOff = t.dark ? 0.1 : 0.07;
 
   const dayFace = (d: Date, second: boolean) => {
     const n = d.getDate();
@@ -151,8 +152,8 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
     const color = red ? pal.red : pal.ink; // black numbers (white in dark), red Sundays and holidays
     const isToday = sameDay(d, today);
     return (
-      <View style={[styles.numRing, second && styles.numRingSmall, isToday && { borderColor: pal.red, transform: [{ rotate: '-8deg' }] }]}>
-        <Text style={[styles.num, second && styles.numSmall, wide && !second && { fontSize: 30 }, { color }]}>{n}</Text>
+      <View style={[styles.numRing, second ? styles.numRingSmall : wide && styles.numRingWide, isToday && { borderColor: pal.red, transform: [{ rotate: '-8deg' }] }]}>
+        <Text style={[styles.num, second && styles.numSmall, wide && !second && styles.numWide, { color }]}>{n}</Text>
       </View>
     );
   };
@@ -171,11 +172,11 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
         {WEEKDAYS.map((w, i) => (
           <View key={i} style={styles.head}>
             <View style={[StyleSheet.absoluteFill, { backgroundColor: i === 0 ? pal.red : band, opacity: 1 }]} />
-            <Text style={styles.headText} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={[styles.headText, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>
               {lang === 'en' ? w.toUpperCase() : w}
             </Text>
-            {showTamilWeek && <Text style={styles.headSub} numberOfLines={1} adjustsFontSizeToFit>{TAMIL_WEEKDAYS[i]}</Text>}
-            {showArabicWeek && <Text style={styles.headSub} numberOfLines={1} adjustsFontSizeToFit>{ARABIC_WEEKDAYS[i]}</Text>}
+            {showTamilWeek && <Text style={[styles.headSub, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{TAMIL_WEEKDAYS[i]}</Text>}
+            {showArabicWeek && <Text style={[styles.headSub, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{ARABIC_WEEKDAYS[i]}</Text>}
           </View>
         ))}
       </View>
@@ -186,7 +187,7 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
           <View key={r} style={[styles.week, wide ? { flex: 1 } : { height: 70 }]}>
             {[0, 1, 2, 3, 4, 5, 6].map((c) => {
               const d = slots[r * 7 + c];
-              const tint = <View style={[StyleSheet.absoluteFill, { backgroundColor: frame, opacity: d ? wash(r, c) : wash(r, c) * 0.45 }]} />;
+              const tint = <View style={[StyleSheet.absoluteFill, { backgroundColor: pal.ink, opacity: d ? tileOn : tileOff }]} />;
               if (!d) return <View key={c} style={styles.box}>{tint}</View>;
               const d2 = extra[r * 7 + c];
               const n = d.getDate();
@@ -206,7 +207,7 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
                   accessibilityLabel={`${fmtDayHeader(d)}${note ? ', ' + note : ''}, ${evs.length} events`}
                 >
                   {tint}
-                  {isSel && <View style={[StyleSheet.absoluteFill, { backgroundColor: frame, opacity: 0.12 }]} />}
+                  {isSel && <View style={[StyleSheet.absoluteFill, { backgroundColor: frame, opacity: t.dark ? 0.14 : 0.1 }]} />}
                   {hol[0] && (
                     <View style={styles.sticker}>
                       <Sticker emoji={hol[0].emoji} size={wide ? 26 : 17} dark={t.dark} seed={n} />
@@ -329,10 +330,13 @@ const styles = StyleSheet.create({
   note: { fontSize: 8.5, fontWeight: '700', textAlign: 'center', lineHeight: 9.5 },
   moon: { position: 'absolute', top: 3, left: 3, width: 7, height: 7, borderRadius: 4, borderWidth: 1 },
   numWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  numRing: { minWidth: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderColor: 'transparent', borderWidth: 2 },
-  numRingSmall: { minWidth: 24, height: 24, borderRadius: 12, borderWidth: 1.5 },
-  num: { fontFamily: SERIF, fontSize: 25, fontWeight: '700' },
-  numSmall: { fontSize: 15 },
+  // rings tall enough for the serif digits' full line, so nothing is clipped at the bottom
+  numRing: { minWidth: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderColor: 'transparent', borderWidth: 2 },
+  numRingWide: { minWidth: 48, height: 48, borderRadius: 24 },
+  numRingSmall: { minWidth: 26, height: 26, borderRadius: 13, borderWidth: 1.5 },
+  num: { fontFamily: SERIF, fontSize: 25, lineHeight: 31, fontWeight: '700', includeFontPadding: false, textAlignVertical: 'center' },
+  numWide: { fontSize: 30, lineHeight: 37 },
+  numSmall: { fontSize: 15, lineHeight: 19 },
   split: { position: 'absolute', left: '50%', top: '-20%', width: StyleSheet.hairlineWidth * 2, height: '140%', transform: [{ rotate: '45deg' }], opacity: 0.6 },
   foot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 12 },
   small: { fontSize: 9.5, fontWeight: '800', minWidth: 10 },

@@ -7,9 +7,16 @@ import { tr } from '../i18n';
 import { autoCity, CITIES } from '../lib/cities';
 import { autoMethod, METHODS } from '../lib/prayer';
 import { remindersSupported } from '../reminders';
+import { checkForUpdatesNow, currentVersion, updatesSupported } from '../updates';
 import { Group, Row, Sheet, SheetHeader } from '../ui/Sheet';
 
-type Mode = 'main' | 'city' | 'method' | 'language';
+type Mode = 'main' | 'city' | 'method' | 'language' | 'theme';
+
+const THEMES = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+] as const;
 
 export function SettingsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const [mode, setMode] = useState<Mode>('main');
@@ -36,10 +43,11 @@ function Main({ onClose, open }: { onClose: () => void; open: (m: Mode) => void 
   const t = useTheme();
   const { settings: s, update, city } = useSettings();
   const sw = (value: boolean, onChange: (v: boolean) => void) => (
-    <Switch value={value} onValueChange={onChange} trackColor={{ true: '#34C759', false: t.fill }} />
+    <Switch value={value} onValueChange={onChange} trackColor={{ true: t.accent, false: t.fill }} thumbColor="#FFFFFF" />
   );
   const method = s.prayerMethod === 'auto' ? autoMethod(city.country) : s.prayerMethod;
   const methodName = METHODS.find((m) => m.id === method)?.name ?? String(method);
+  const [checking, setChecking] = useState(false);
 
   return (
     <>
@@ -47,6 +55,7 @@ function Main({ onClose, open }: { onClose: () => void; open: (m: Mode) => void 
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <Group header={tr('Appearance')}>
           <Row label={tr('Language')} value={tr(LANGS.find((l) => l.id === s.language)!.label)} onPress={() => open('language')} right={<Chevron />} />
+          <Row label={tr('Theme')} value={tr(THEMES.find((m) => m.id === s.theme)!.label)} onPress={() => open('theme')} right={<Chevron />} />
         </Group>
 
         <Group header={tr('Daily page')} footer={tr('Pull the page down to tear it off')}>
@@ -100,6 +109,21 @@ function Main({ onClose, open }: { onClose: () => void; open: (m: Mode) => void 
             />
           )}
         </Group>
+
+        <Group header={tr('About')}>
+          <Row label={tr('Version')} value={currentVersion()} />
+          {updatesSupported && (
+            <Row
+              label={checking ? tr('Checking…') : tr('Check for updates')}
+              onPress={() => {
+                if (checking) return;
+                setChecking(true);
+                checkForUpdatesNow().finally(() => setChecking(false));
+              }}
+              right={<Chevron />}
+            />
+          )}
+        </Group>
       </ScrollView>
     </>
   );
@@ -113,11 +137,18 @@ function Picker({ mode, onBack }: { mode: Exclude<Mode, 'main'>; onBack: () => v
     update(patch);
     onBack();
   };
-  const title = mode === 'city' ? tr('Location') : mode === 'method' ? tr('Calculation method') : tr('Language');
+  const title = mode === 'city' ? tr('Location') : mode === 'method' ? tr('Calculation method') : mode === 'theme' ? tr('Theme') : tr('Language');
   return (
     <>
       <SheetHeader title={title} onCancel={onBack} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        {mode === 'theme' && (
+          <Group>
+            {THEMES.map((m) => (
+              <Row key={m.id} label={tr(m.label)} onPress={() => pick({ theme: m.id })} right={check(s.theme === m.id)} />
+            ))}
+          </Group>
+        )}
         {mode === 'language' && (
           <Group>
             {LANGS.map((l) => (

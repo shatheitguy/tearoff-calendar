@@ -50,7 +50,8 @@
     background: url(img/paper-grain.png) repeat; background-size: 256px; opacity: .35;
   }
   @media (prefers-color-scheme: dark) { .paper::before { opacity: .8; } .paper { box-shadow: 0 10px 28px rgba(0,0,0,.5); } }
-  .wire { height: 22px; background: url(img/binding-wire@3x.png) repeat-x; background-size: auto 22px; position: relative; z-index: 3; margin-bottom: -11px; }
+  .wire { height: 22px; background: url(img/binding-loop@3x.png) space; background-repeat: space no-repeat; background-size: 15px 22px; position: relative; z-index: 3; margin-bottom: -11px; padding: 0 6px; background-origin: content-box; background-clip: content-box; }
+  @media (prefers-color-scheme: dark) { .wire { background-image: url(img/binding-loop-dark@3x.png); } }
 
   header.top { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
   .brand { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 22px; font-weight: 700; color: var(--ink); text-decoration: none; }

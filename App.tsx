@@ -15,6 +15,7 @@ import { DailyPageScreen } from './src/screens/DailyPage';
 import { SettingsProvider, useSettings } from './src/settings';
 import { OverlayContext } from './src/overlay';
 import { usePrayerNotifications, useReminders } from './src/reminders';
+import { useAutoUpdateCheck } from './src/updates';
 
 type Screen = 'year' | 'month' | 'day';
 type Overlay = null | { kind: 'detail'; item: EventItem } | { kind: 'edit'; item?: EventItem; start?: Date } | { kind: 'calendars' } | { kind: 'settings' };
@@ -27,6 +28,7 @@ function Main() {
   const [overlay, setOverlay] = useState<Overlay>(null);
   const { settings, update } = useSettings();
   usePrayerNotifications();
+  useAutoUpdateCheck();
   useReminders((item) => {
     select(item.start);
     setOverlay({ kind: 'detail', item });

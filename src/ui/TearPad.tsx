@@ -18,10 +18,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Binding, PaperGrain, paperPalette } from './Paper';
 
 const CRUMPLE = require('../../assets/crumple.png');
+const TORN = require('../../assets/torn-edge.png');
+const TORN_SHADOW = require('../../assets/torn-shadow.png');
 const native = Platform.OS !== 'web';
 const tap = (style: Haptics.ImpactFeedbackStyle) => {
   if (native) Haptics.impactAsync(style).catch(() => {});
 };
+const V = (v: number) => new Animated.Value(v, { useNativeDriver: native });
 const deg = (a: Animated.Value) => a.interpolate({ inputRange: [-3600, 3600], outputRange: ['-3600deg', '3600deg'] });
 const FLICK = 0.55; // px/ms: faster than this along the pull rips the sheet
 
@@ -69,14 +72,17 @@ export function TearPad({
   const L = 3 * (W + H); // rotated clipping box, big enough to hold the whole sheet at any angle
 
   // Every animated quantity, updated directly (no React render per frame).
+  // Native values: every value set in one frame reaches the screen together. JS-driven values are
+  // applied one by one on Android, so the clip box could turn a frame before the page inside it
+  // turned back, and the whole sheet wobbled while tearing or sticking.
   const a = useMemo(
     () => ({
-      boxX: new Animated.Value(0), boxY: new Animated.Value(0), boxRot: new Animated.Value(0),
-      pageX: new Animated.Value(0), pageRot: new Animated.Value(0),
-      flapX: new Animated.Value(0), flapRot: new Animated.Value(0),
-      foldRot: new Animated.Value(0), foldX: new Animated.Value(0),
-      pullX: new Animated.Value(0), pullY: new Animated.Value(0), pullRot: new Animated.Value(0),
-      fade: new Animated.Value(1), cast: new Animated.Value(0), torn: new Animated.Value(0),
+      boxX: V(0), boxY: V(0), boxRot: V(0),
+      pageX: V(0), pageRot: V(0),
+      flapX: V(0), flapRot: V(0),
+      foldRot: V(0), foldX: V(0),
+      pullX: V(0), pullY: V(0), pullRot: V(0),
+      fade: V(1), cast: V(0), torn: V(0),
     }),
     [],
   );
@@ -220,18 +226,54 @@ export function TearPad({
   const onTurnRef = useRef(onTurn);
   onTurnRef.current = onTurn;
 
+  // The finger is tracked here rather than through PanResponder's gesture state: after a sheet was
+  // stuck back that state could keep a stale touch, so a plain tap looked like a long drag, tore
+  // the page and never reached the day under the finger.
+  const touch0 = useRef({ x: 0, y: 0 });
+  const trail = useRef<{ x: number; y: number; t: number }[]>([]);
+  type Ev = { nativeEvent: { pageX: number; pageY: number; timestamp?: number } };
+  const moved = (e: Ev) => ({ dx: e.nativeEvent.pageX - touch0.current.x, dy: e.nativeEvent.pageY - touch0.current.y });
+  const far = (e: Ev, d: number) => {
+    const m = moved(e);
+    return Math.hypot(m.dx, m.dy) > d;
+  };
+  const sample = (e: Ev) => {
+    const t = Date.now();
+    const tr = trail.current;
+    tr.push({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, t });
+    while (tr.length > 2 && t - tr[0].t > 100) tr.shift();
+  };
+  /** px per ms over the last tenth of a second. */
+  const velocity = () => {
+    const tr = trail.current;
+    if (tr.length < 2) return { vx: 0, vy: 0 };
+    const a0 = tr[0];
+    const a1 = tr[tr.length - 1];
+    const dt = Math.max(1, a1.t - a0.t);
+    return { vx: (a1.x - a0.x) / dt, vy: (a1.y - a0.y) / dt };
+  };
+
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => !busy.current && Math.hypot(g.dx, g.dy) > 8,
-      onMoveShouldSetPanResponderCapture: (_, g) => !busy.current && Math.hypot(g.dx, g.dy) > 12,
+      // never takes the touch at the start (taps belong to the days); only notes where it began
+      onStartShouldSetPanResponderCapture: (e) => {
+        touch0.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+        trail.current = [];
+        return false;
+      },
+      onMoveShouldSetPanResponder: (e) => !busy.current && e.nativeEvent.touches.length <= 1 && far(e, 8),
+      onMoveShouldSetPanResponderCapture: (e) => !busy.current && e.nativeEvent.touches.length <= 1 && far(e, 12),
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (_, g) => {
+      onPanResponderGrant: (e) => {
         // Don't guess yet: the first real movement decides (and then locks) what this gesture is.
-        start.current = { x: g.x0 - padPos.current.x, y: g.y0 - padPos.current.y };
+        start.current = { x: touch0.current.x - padPos.current.x, y: touch0.current.y - padPos.current.y };
         mode.current = 'wait';
+        sample(e);
         measure(); // keep the pad position fresh for the next touch (the pad can scroll)
       },
-      onPanResponderMove: (_, g) => {
+      onPanResponderMove: (e) => {
+        sample(e);
+        const g = moved(e);
         if (mode.current === 'wait' && !decide(g.dx, g.dy)) return;
         if (mode.current === 'stick') {
           stickDrag(Math.min(1, Math.max(0, -g.dy / ((sz.current.h || 600) * 0.7))));
@@ -239,7 +281,9 @@ export function TearPad({
         }
         if (mode.current === 'peel') drag.setValue({ x: g.dx, y: g.dy });
       },
-      onPanResponderRelease: (_, g) => {
+      onPanResponderRelease: (e) => {
+        sample(e);
+        const g = { ...moved(e), ...velocity() };
         const { w, h } = sz.current;
         const diag = Math.hypot(w, h) || 800;
         if (mode.current === 'wait' && !decide(g.dx, g.dy, true)) {
@@ -274,8 +318,8 @@ export function TearPad({
         }
         const d = Math.hypot(g.dx, g.dy) || 1;
         const speed = (g.vx * g.dx + g.vy * g.dy) / d; // along the pull
-        const far = d > diag * 1.1;
-        if (speed > FLICK || far) {
+        const pulledFar = d > diag * 1.1;
+        if (speed > FLICK || pulledFar) {
           // rip: carry on in the same direction until the sheet is off the pad
           busy.current = true;
           tap(Haptics.ImpactFeedbackStyle.Medium);
@@ -304,7 +348,11 @@ export function TearPad({
   const abs = StyleSheet.absoluteFill;
   const crumple = (o: -1 | 0 | 1) =>
     used?.(o) ? (
-      <Image source={CRUMPLE} resizeMode="stretch" pointerEvents="none" style={[abs, { width: '100%', height: '100%', opacity: dark ? 0.45 : 0.75 }]} />
+      // the wrapper keeps the overlay out of hit-testing (an Image's own pointerEvents isn't honoured
+      // on Android), otherwise days on a past month's sheet couldn't be tapped
+      <View pointerEvents="none" style={abs}>
+        <Image source={CRUMPLE} resizeMode="stretch" style={[abs, { width: '100%', height: '100%', opacity: dark ? 0.45 : 0.75 }]} />
+      </View>
     ) : null;
   const ready = W > 0 && H > 0;
   // last sheet of the year: nothing left underneath but the board
@@ -402,10 +450,13 @@ export function TearPad({
                 renderToHardwareTextureAndroid
                 style={{
                   position: 'absolute', left: L / 2 - W / 2, top: L / 2 - H / 2, width: W, height: H, overflow: 'hidden',
-                  backgroundColor: pal.paper, borderRadius: 2,
                   transform: [{ translateX: a.flapX }, { rotate: deg(a.flapRot) }],
                 }}
               >
+                {/* Mirrored across the fold, the sheet's top edge lands at the flap's bottom: that is
+                    where it tore away from the binding, so it ends in a ragged, fibrous edge. */}
+                <Image source={TORN} resizeMode="repeat" style={[styles.flapTear, { tintColor: pal.paper }]} />
+                <View style={[styles.flapBody, { backgroundColor: pal.paper }]}>
                 <PaperGrain dark={dark} />
                 <View style={[abs, { backgroundColor: dark ? 'rgba(255,245,225,0.05)' : 'rgba(255,255,255,0.35)' }]} />
                 {/* shading that hugs the fold, turned back to the fold's direction */}
@@ -419,22 +470,16 @@ export function TearPad({
                     />
                   </Animated.View>
                 </Animated.View>
+                </View>
               </Animated.View>
-            </Animated.View>
-            {/* the ragged top edge where it tore along the perforation */}
-            <Animated.View pointerEvents="none" style={[styles.tornEdge, { opacity: a.torn }]}>
-              {Array.from({ length: Math.ceil(W / 7) }, (_, i) => (
-                <View key={i} style={[styles.tooth, { backgroundColor: pal.desk, top: -4 - ((i * 5) % 3) }]} />
-              ))}
             </Animated.View>
           </Animated.View>
         )}
 
-        {/* ragged stubs left on the pad by sheets already torn off */}
+        {/* ragged stubs left in the binding by the sheets already torn off */}
         <View pointerEvents="none" style={styles.stubs}>
-          {Array.from({ length: Math.ceil((W || 360) / 9) }, (_, i) => (
-            <View key={i} style={[styles.stub, { backgroundColor: pal.paper, top: -5 + ((i * 7) % 3) }]} />
-          ))}
+          <Image source={TORN_SHADOW} resizeMode="repeat" style={[styles.stubImg, { opacity: dark ? 0.9 : 1 }]} />
+          <Image source={TORN} resizeMode="repeat" style={[styles.stubImg, { tintColor: pal.paper }]} />
         </View>
       </View>
     </View>
@@ -456,8 +501,8 @@ const styles = StyleSheet.create({
   board: { position: 'absolute', top: -6, left: -5, right: -5, bottom: -(BLOCK + 7), borderRadius: 3, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   block: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
   cast: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000' },
-  tornEdge: { position: 'absolute', top: 0, left: 0, right: 0, height: 4, flexDirection: 'row', overflow: 'hidden' },
-  tooth: { width: 7, height: 7, transform: [{ rotate: '45deg' }] },
-  stubs: { position: 'absolute', top: 0, left: 0, right: 0, height: 6, flexDirection: 'row', overflow: 'hidden', zIndex: 3 },
-  stub: { width: 9, height: 9, transform: [{ rotate: '45deg' }], opacity: 0.9 },
+  stubs: { position: 'absolute', top: 0, left: 0, right: 0, height: 6, overflow: 'hidden', zIndex: 3 },
+  stubImg: { position: 'absolute', top: 0, left: 0, width: '100%', height: 6 },
+  flapBody: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 4, overflow: 'hidden', borderTopLeftRadius: 2, borderTopRightRadius: 2 },
+  flapTear: { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: 6 },
 });

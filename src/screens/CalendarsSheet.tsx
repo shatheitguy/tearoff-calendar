@@ -102,7 +102,7 @@ function RemindersGroup() {
       <Row
         label={tr('Event Alerts')}
         icon={<Ionicons name="notifications" size={22} color={t.accent} />}
-        right={<Switch value={store.remindersEnabled && !blocked} onValueChange={toggle} trackColor={{ true: '#34C759', false: t.fill }} />}
+        right={<Switch value={store.remindersEnabled && !blocked} onValueChange={toggle} trackColor={{ true: t.accent, false: t.fill }} thumbColor="#FFFFFF" />}
       />
       {blocked && <Row label={tr('Open Settings')} color={t.accent} onPress={() => Linking.openSettings()} />}
     </Group>
