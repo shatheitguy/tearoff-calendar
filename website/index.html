@@ -94,7 +94,7 @@
   .s-day { font-family: var(--serif); font-size: 24px; font-weight: 800; letter-spacing: 3px; color: var(--ink); }
   .s-sub { font-weight: 700; color: var(--faint); margin-top: 4px; }
   .s-box { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; text-align: left; border: 1px solid var(--rule); position: relative; }
-  .s-box::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: .08; }
+  .s-box::before { content: ""; position: absolute; inset: 0; background: var(--ink); opacity: .04; }
   .s-box div { padding: 7px 9px; position: relative; }
   .s-box div + div { border-left: 1px solid var(--rule); }
   .s-box b { display: block; font-size: 15px; }
@@ -113,7 +113,7 @@
   .m-h { background: var(--accent); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-align: center; padding: 5px 2px; text-transform: uppercase; }
   .m-h.sun { background: var(--red); }
   .m-c { position: relative; min-height: 74px; padding: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .m-c::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: var(--w, .1); }
+  .m-c::before { content: ""; position: absolute; inset: 0; background: var(--ink); opacity: var(--w, .04); }
   .m-c b { position: relative; font-family: var(--serif); font-size: 26px; font-weight: 700; }
   .m-c.red b { color: var(--red); }
   .m-c.today b { outline: 2px solid var(--red); outline-offset: 2px; border-radius: 50%; padding: 0 6px; transform: rotate(-8deg); }
@@ -170,7 +170,7 @@
   <div class="hero">
     <div>
       <h1>A paper calendar you can <em>tear</em>.</h1>
-      <p class="lead">A daily tear-off pad and a printed wall month, on paper that follows your light or dark theme and your phone's accent colour. Tear today's page off, stick yesterday back, and keep your iCloud calendars in sync.</p>
+      <p class="lead">A daily tear-off pad and a printed wall month, on paper that follows your light or dark theme. Tear today's page off, stick yesterday back, add events, reminders, birthdays and notes, and keep your iCloud calendars in sync.</p>
       <div class="btns">
         <a class="btn primary" href="https://github.com/shatheitguy/tearoff-calendar/releases/latest/download/Calender.apk">⬇ Download for Android</a>
         <a class="btn ghost" href="app/">Try it in the browser</a>
@@ -193,7 +193,7 @@
 <section id="month">
   <div class="wrap">
     <h2>A month like the one on your wall</h2>
-    <p class="sec-lead">Soft watercolour tiles in your accent colour, black numbers, red Sundays and holidays, and a sticker on every festival.</p>
+    <p class="sec-lead">Plain printed tiles, black numbers, red Sundays and holidays, and a sticker on every festival. Double-tap a date to open it; long-press to add something on it.</p>
     <div class="wire" style="max-width:760px;margin:0 auto -11px"></div>
     <div class="paper month" id="msheet"></div>
   </div>
@@ -205,11 +205,14 @@
     <p class="sec-lead">Minimal by default. Switch on the extras you want in Settings.</p>
     <div class="feats">
       <div class="paper feat"><div class="ic">📄</div><h3>Tear it, stick it back</h3><p>Pull down from any corner and the page folds and tears off under your finger. Swipe up and yesterday's page unfolds back on, crumpled like the real thing.</p></div>
-      <div class="paper feat"><div class="ic">🎨</div><h3>Your colours</h3><p>Paper follows light and dark mode, and the print follows your phone's accent colour (Material You on Android 12+).</p></div>
+      <div class="paper feat"><div class="ic">🎨</div><h3>Your theme</h3><p>Pure white paper in light mode, warm dark paper in dark mode, or follow the system. Switches and highlights use your phone's accent colour.</p></div>
       <div class="paper feat"><div class="ic">🕉️</div><h3>Tamil panchangam</h3><p>Tamil date and year, tithi, nakshatra, yogam, karanam, Rahu kalam, Yamagandam, Kuligai and chandrashtamam, computed on the device.</p></div>
       <div class="paper feat"><div class="ic">🌙</div><h3>Hijri and prayer times</h3><p>Umm al-Qura Hijri dates, the five daily prayer times for your city, optional notifications and a home-screen widget.</p></div>
       <div class="paper feat"><div class="ic">🎉</div><h3>Festival stickers</h3><p>Eid, Ramadan, Deepavali, Pongal, Christmas and national days get a sticker. They're printed red where they're a public holiday in your region.</p></div>
       <div class="paper feat"><div class="ic">☁️</div><h3>iCloud sync</h3><p>Two-way CalDAV sync with your iCloud calendars, with reminders and alerts, on Android phones, tablets and iPhone.</p></div>
+      <div class="paper feat"><div class="ic">🎂</div><h3>Reminders, birthdays, notes</h3><p>Add an event, a reminder with an alert, a birthday that comes back every year with the age, or a note on any day.</p></div>
+      <div class="paper feat"><div class="ic">📥</div><h3>Import and export</h3><p>Bring in an .ics file from Google, Outlook, Apple or any app, subscribe to a calendar link, and export your own events as one file.</p></div>
+      <div class="paper feat"><div class="ic">🌐</div><h3>Five languages</h3><p>English, தமிழ், العربية, हिन्दी and മലയാളം. The whole app, panchangam and prayer names included, stays in the language you pick.</p></div>
     </div>
   </div>
 </section>
@@ -236,8 +239,8 @@
       <p style="margin-top:20px"><a class="btn primary" href="https://github.com/shatheitguy/tearoff-calendar/releases/latest/download/Calender.apk">⬇ Download Calender.apk</a></p>
       <ol>
         <li>Open the downloaded file and allow installs from your browser if Android asks.</li>
-        <li>Open Calender. Language, accent and time zone follow your phone automatically.</li>
-        <li>For iCloud, add an app-specific password from appleid.apple.com in Calendars.</li>
+        <li>Open Calender. Language, theme and time zone follow your phone; change them in Settings.</li>
+        <li>For iCloud, add an app-specific password from account.apple.com in Calendars. To bring in another calendar, use Calendars → Import &amp; Export.</li>
       </ol>
       <p class="small">Source code and all releases on <a href="https://github.com/shatheitguy/tearoff-calendar">GitHub</a>.</p>
     </div>
@@ -320,9 +323,9 @@
   const cells = Math.ceil((lead + days) / 7) * 7;
   for (let i = 0; i < cells; i++) {
     const n = i - lead + 1;
-    const r = Math.floor(i / 7);
-    const w = (0.07 + r * 0.045 + ((i * 37) % 9) * 0.012).toFixed(3);
-    if (n < 1 || n > days) { html += '<div class="m-c" style="--w:' + (w * 0.45).toFixed(3) + '"></div>'; continue; }
+    // plain printed tiles, a little darker outside the month (like the app)
+    const w = '0.04';
+    if (n < 1 || n > days) { html += '<div class="m-c" style="--w:0.08"></div>'; continue; }
     const d = new Date(y, m, n);
     const f = fest(d);
     const cls = ['m-c'];

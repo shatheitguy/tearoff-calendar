@@ -2,17 +2,20 @@
 
 **Website:** <https://shatheitguy.github.io/tearoff-calendar/> · **Download for Android:** [Calender.apk](https://github.com/shatheitguy/tearoff-calendar/releases/latest/download/Calender.apk)
 
-A paper calendar for **Android phones, tablets and iPhone**: a daily tear-off pad and a printed wall month on paper that follows light and dark mode and your phone's accent colour. Tear today's page off, stick yesterday back, and keep it **in sync both ways with iCloud Calendar**.
+A paper calendar for **Android phones, tablets and iPhone**: a daily tear-off pad and a printed wall month on paper that follows light and dark mode. Tear today's page off, stick yesterday back, add events, reminders, birthdays and notes, and keep it **in sync both ways with iCloud Calendar**.
 
 - **Tear it off**: pull down from any corner and the page folds and tears under your finger. Let go slowly and it settles back; flick and it rips. Swipe up and yesterday's page unfolds back on, crumpled
 - **A real pad**: twin-wire binding, perforated top, a block of pages that gets thinner towards the end of the year, and a cardboard back
-- **Month sheet** like a wall calendar: soft watercolour tiles in your accent colour, black numbers (white in dark mode), red Sundays and holidays
+- **Month sheet** like a wall calendar: plain printed tiles, black numbers (white in dark mode), red Sundays and holidays. Double-tap a date to open its day; long-press it to add an event, reminder, birthday or note on it
 - **Festival stickers** on Eid, Ramadan, Deepavali, Pongal, Christmas, national days and more, printed red where they're a public holiday in your region
 - **1 January** gets its own gold page
 - **Automatic time zone** from the phone, re-checked when you travel, or pick a city
-- Year, month and day views; swipe between months, weeks and days
+- Year, month and day views; swipe between months, weeks and days. The day can be the tear-off page or an hour-by-hour timeline (button in the top bar)
+- **Start view**: open on the month, the daily page, or wherever you left off (Settings → Start view)
 - Floating toolbars: Liquid Glass on iOS 26+, a matching blurred translucent style on Android and older iOS
 - Create, edit and delete events: all-day, repeating (daily, weekly, monthly, yearly), location, URL, notes; pick which calendar
+- **Reminders, birthdays and notes** next to events: a reminder is a single time with an alert; a birthday repeats every year, alerts at 9 AM and shows 🎂 with the age ("🎂 Amma · 36"); a note is a dated note with no alert. The type is saved as an iCalendar `CATEGORIES` value, so other calendar apps see it too
+- **Import and export** (Calendars → Import & Export): import an `.ics` file from Google, Outlook, Apple or any app as its own calendar, subscribe to a calendar link (`https://` or `webcal://`, read-only, refreshed on every sync), and export your own events as one `.ics` file through the share sheet
 - Delete a single instance of a repeating event or the whole series
 - iCloud sync over CalDAV: the same calendars as your iPhone, iPad and Mac. Syncs on launch, when the app opens, every 5 minutes, and on pull-to-refresh
 - Edits made somewhere else are detected (ETags), so the app never silently overwrites another device's changes
@@ -22,7 +25,8 @@ A paper calendar for **Android phones, tablets and iPhone**: a daily tear-off pa
 - **Optional extras** (off by default, in Settings): Tamil date, Tamil panchangam (tithi, nakshatra, yoga, karanam, Rahu kalam… computed on the phone with Thirukanitha astronomy), Hijri date, and daily prayer times with notifications
 - **Prayer times** from [AlAdhan](https://aladhan.com) (free, open source). The calculation method follows the city: Dubai uses the UAE method, India Karachi, and so on. Only the city's coordinates are sent
 - **Prayer times widget** for the Android home screen. It follows the system theme, and the next prayer is in red
-- Language follows the phone (English, தமிழ், العربية) and can be changed in Settings; colours follow the system accent (Material You on Android 12+)
+- **Five languages**: English, தமிழ், العربية, हिन्दी and മലയാളം. The language follows the phone and can be changed in Settings. Each language is shown on its own throughout: panchangam names, holidays, Hijri months, prayer names, cities and AM/PM are all in the language you pick
+- **Theme**: System, Light (pure white paper) or Dark; switches and highlights follow the system accent (Material You on Android 12+)
 - Works offline from a local cache, has an "On My Phone" calendar, follows light/dark mode
 
 ## Run it
@@ -80,6 +84,8 @@ Apple requires an app-specific password for third-party calendar apps; your regu
 | --- | --- |
 | `src/lib/caldav.ts` | CalDAV client: discovery, list calendars, fetch, create, update and delete events |
 | `src/lib/ics.ts` | iCalendar parsing, time zones, RRULE expansion, writing and patching events |
+| `src/lib/icsio.ts` | Splitting imported `.ics` files into events, merging events into one file for export |
+| `src/lib/kinds.ts`, `src/screens/AddMenu.tsx` | Event / reminder / birthday / note marks and ages; the long-press add menu |
 | `src/lib/xml.ts` | Small XML parser for WebDAV responses (React Native has no DOMParser) |
 | `src/store.tsx` | Accounts, calendars, offline cache, sync loop, writes |
 | `src/reminders.ts`, `src/lib/reminderPlan.ts` | Schedules event alerts as local notifications |
@@ -89,13 +95,14 @@ Apple requires an app-specific password for third-party calendar apps; your regu
 | `src/lib/astro.ts`, `src/lib/panchang.ts` | Sun/Moon positions (Meeus), sunrise/sunset, Tamil date and panchangam |
 | `src/lib/hijri.ts`, `src/lib/holidays.ts` | Hijri (Umm al-Qura) dates; national days and festivals with emoji |
 | `src/lib/prayer.ts`, `src/widget/*` | AlAdhan prayer times (cached per month) and the Android home-screen widget |
-| `src/i18n.ts`, `src/settings.tsx` | English / Tamil / Arabic text; saved settings |
+| `src/i18n.ts`, `src/i18n.hi.ts`, `src/i18n.ml.ts`, `src/settings.tsx` | English, Tamil, Arabic, Hindi and Malayalam text; saved settings |
+| `src/lib/names.ts`, `src/lib/pname.ts`, `src/lib/cityNames.ts` | Panchangam, holiday, Hijri-month, prayer and city names in each language |
 | `src/ui/layout.ts` | Phone / tablet / landscape-tablet size classes |
-| `src/screens/*` | Year, month and day views, event detail and editor, calendars/iCloud sheet |
+| `src/screens/*` | Year, month and day views, event detail and editor, calendars/iCloud/import sheet |
 | `website/`, `.github/workflows/pages.yml` | Landing page; GitHub Actions publishes it with the web build of the app (at `/app/`) to GitHub Pages on every push |
 | `plugins/withShortCmakePaths.js` | Keeps native build paths under Windows' 260-character limit |
 
-## Known limits (v1)
+## Known limits
 
 - Editing a repeating event changes the whole series. "This event only" is supported for delete, not for edit.
 - Events are synced from 12 months back to 24 months ahead.
@@ -107,3 +114,5 @@ Apple requires an app-specific password for third-party calendar apps; your regu
 - Panchangam times use Thirukanitha (Drik) astronomy. Printed Tamil calendars that use the Vakya method can differ by about an hour for tithi and nakshatra end times, and occasionally by a day for Thai 1 / Pongal.
 - Lunar festival dates (Deepavali, Vinayagar Chathurthi) and Islamic days are calculated, not announced; local moon-sighting can move Eid by a day. Use the Hijri adjustment in Settings if your country differs.
 - Prayer notifications are scheduled 7 days ahead whenever the app opens.
+- Subscribed calendar links are read-only: change their events at the source. Links must be public (or carry their own secret, like Google Calendar's "secret address in iCal format").
+- Export includes your visible calendars on the device and in iCloud, not subscriptions.
