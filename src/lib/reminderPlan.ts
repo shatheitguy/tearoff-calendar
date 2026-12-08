@@ -1,6 +1,7 @@
 // Pure reminder planning (no native modules) so it can be unit-tested.
 import type { EventItem } from '../store';
 import { alarmTime } from './alerts';
+import { shownTitle } from './kinds';
 import { addDays, DAY_MS, fmtDateMed, fmtTime, sameDay, WEEKDAYS } from './dates';
 import { tr } from '../i18n';
 
@@ -47,7 +48,7 @@ export function planReminders(events: EventItem[], now: number, include: (e: Eve
       const body = whenText(e, new Date(fireAt));
       out.push({
         id: 'r' + hash(`${e.href}|${e.instanceTime}|${fireAt}|${e.title}|${body}`),
-        fireAt, title: e.title, body, href: e.href, instanceTime: e.instanceTime,
+        fireAt, title: shownTitle(e), body, href: e.href, instanceTime: e.instanceTime,
       });
     }
   }

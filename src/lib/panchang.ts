@@ -4,6 +4,7 @@
 import { elongation, nextChange, siderealMoon, siderealSun, sunEvent } from './astro';
 import { tzOffsetMs, zonedToDate } from './ics';
 import type { City } from './cities';
+import { loc } from '../i18n';
 
 export interface Name { ta: string; en: string }
 const N = (ta: string, en: string): Name => ({ ta, en });
@@ -208,12 +209,14 @@ function observancesFor(sign: number, tamilDay: number, tithiRise: number, tithi
 }
 
 /** "7:20 PM" in the city's time zone. */
-export function fmtClock(d: Date | null, tz: string): string {
+/** h:mm with the UI language's AM/PM, or without it when `bare`. */
+export function fmtClock(d: Date | null, tz: string, bare = false): string {
   if (!d) return '—';
   const off = tzOffsetMs(d.getTime(), tz) ?? -d.getTimezoneOffset() * 60000;
   const u = new Date(d.getTime() + off);
   const h = u.getUTCHours(), mi = u.getUTCMinutes();
-  return `${h % 12 || 12}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  const hm = `${h % 12 || 12}:${String(mi).padStart(2, '0')}`;
+  return bare ? hm : `${hm} ${h < 12 ? loc().am : loc().pm}`;
 }
 
 /** Illuminated fraction (0–1) and whether the Moon is waxing, at time t. */

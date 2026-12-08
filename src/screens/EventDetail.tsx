@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { shownTitle } from '../lib/kinds';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme';
-import { EventItem, useStore } from '../store';
+import { calName, EventItem, useStore } from '../store';
 import { addDays, fmtDateLong, fmtTime, sameDay } from '../lib/dates';
 import { Group, Row, Sheet, SheetHeader } from '../ui/Sheet';
 import { TextButton } from '../ui/Glass';
@@ -50,10 +51,10 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
 
   return (
     <>
-      <SheetHeader title="" onCancel={onClose} right={<TextButton title={tr('Edit')} onPress={() => onEdit(item)} />} />
+      <SheetHeader title="" onCancel={onClose} right={cal?.feed ? undefined : <TextButton title={tr('Edit')} onPress={() => onEdit(item)} />} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={styles.head}>
-          <Text style={[styles.title, { color: t.label }]}>{item.title}</Text>
+          <Text style={[styles.title, { color: t.label }]}>{shownTitle(item)}</Text>
           {!!item.location && <Text style={[styles.loc, { color: t.secondary }]}>{item.location}</Text>}
           <View style={{ height: 14 }} />
           {whenText(item).map((l, i) => (
@@ -68,7 +69,7 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
             right={
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <View style={[styles.dot, { backgroundColor: item.color }]} />
-                <Text style={{ color: t.secondary, fontSize: 17 }}>{cal?.name}{acc?.kind === 'icloud' ? ' · iCloud' : ''}</Text>
+                <Text style={{ color: t.secondary, fontSize: 17 }}>{cal ? calName(cal) : ''}{acc?.kind === 'icloud' ? ' · iCloud' : ''}</Text>
               </View>
             }
           />
@@ -91,7 +92,9 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
 
         {!!error && <Text style={[styles.error, { color: t.accent }]}>{error}</Text>}
 
-        {busy ? (
+        {cal?.feed ? (
+          <Text style={[styles.error, { color: t.secondary }]}>{tr('Events in a subscribed calendar can only be changed at their source.')}</Text>
+        ) : busy ? (
           <ActivityIndicator color={t.accent} style={{ marginTop: 12 }} />
         ) : !confirm ? (
           <Group>

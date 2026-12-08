@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StoreProvider, EventItem } from './src/store';
@@ -9,6 +9,7 @@ import { DayScreen } from './src/screens/DayScreen';
 import { YearScreen } from './src/screens/YearScreen';
 import { EventDetail } from './src/screens/EventDetail';
 import { EventEditor } from './src/screens/EventEditor';
+import type { EventKind } from './src/lib/ics';
 import { CalendarsSheet } from './src/screens/CalendarsSheet';
 import { SettingsSheet } from './src/screens/SettingsSheet';
 import { DailyPageScreen } from './src/screens/DailyPage';
@@ -18,15 +19,23 @@ import { usePrayerNotifications, useReminders } from './src/reminders';
 import { useAutoUpdateCheck } from './src/updates';
 
 type Screen = 'year' | 'month' | 'day';
-type Overlay = null | { kind: 'detail'; item: EventItem } | { kind: 'edit'; item?: EventItem; start?: Date } | { kind: 'calendars' } | { kind: 'settings' };
+type Overlay = null | { kind: 'detail'; item: EventItem } | { kind: 'edit'; item?: EventItem; start?: Date; entry?: EventKind } | { kind: 'calendars' } | { kind: 'settings' };
 
 function Main() {
   const t = useTheme();
-  const [screen, setScreen] = useState<Screen>('month');
+  const { settings, update } = useSettings();
+  // opens on the view used last (settings are loaded before anything is drawn)
+  const [screen, setScreen] = useState<Screen>(settings.view === 'last' ? settings.lastView : settings.view);
   const [selected, setSelected] = useState(startOfDay(new Date()));
   const [anchor, setAnchor] = useState(startOfMonth(new Date()));
   const [overlay, setOverlay] = useState<Overlay>(null);
-  const { settings, update } = useSettings();
+  useEffect(() => {
+    if ((screen === 'month' || screen === 'day') && screen !== settings.lastView) update({ lastView: screen });
+  }, [screen]);
+  useEffect(() => {
+    // "Start view" picked in Settings takes effect right away
+    if ((screen === 'month' || screen === 'day') && settings.view !== 'last' && settings.view !== screen) setScreen(settings.view);
+  }, [settings.view]);
   usePrayerNotifications();
   useAutoUpdateCheck();
   useReminders((item) => {
@@ -42,7 +51,7 @@ function Main() {
     selected,
     onSelect: select,
     onOpenEvent: (item: EventItem) => setOverlay({ kind: 'detail', item }),
-    onAdd: (start?: Date) => setOverlay({ kind: 'edit', start: start ?? selected }),
+    onAdd: (start?: Date, entry?: EventKind) => setOverlay({ kind: 'edit', start: start ?? selected, entry }),
     onToday: () => select(new Date()),
     onCalendars: () => setOverlay({ kind: 'calendars' }),
   };
@@ -96,6 +105,7 @@ function Main() {
         visible={overlay?.kind === 'edit'}
         existing={overlay?.kind === 'edit' ? overlay.item : undefined}
         defaultStart={overlay?.kind === 'edit' ? overlay.start : undefined}
+        defaultKind={overlay?.kind === 'edit' ? overlay.entry : undefined}
         onClose={() => setOverlay(null)}
       />
       <CalendarsSheet visible={overlay?.kind === 'calendars'} onClose={() => setOverlay(null)} />

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { cityName } from '../lib/cityNames';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
@@ -10,7 +11,13 @@ import { remindersSupported } from '../reminders';
 import { checkForUpdatesNow, currentVersion, updatesSupported } from '../updates';
 import { Group, Row, Sheet, SheetHeader } from '../ui/Sheet';
 
-type Mode = 'main' | 'city' | 'method' | 'language' | 'theme';
+type Mode = 'main' | 'city' | 'method' | 'language' | 'theme' | 'view';
+
+const VIEWS = [
+  { id: 'last', label: 'Last used' },
+  { id: 'month', label: 'Month' },
+  { id: 'day', label: 'Daily page' },
+] as const;
 
 const THEMES = [
   { id: 'system', label: 'System' },
@@ -37,6 +44,8 @@ const LANGS = [
   { id: 'en', label: 'English' },
   { id: 'ta', label: 'தமிழ்' },
   { id: 'ar', label: 'العربية' },
+  { id: 'hi', label: 'हिन्दी' },
+  { id: 'ml', label: 'മലയാളം' },
 ] as const;
 
 function Main({ onClose, open }: { onClose: () => void; open: (m: Mode) => void }) {
@@ -46,7 +55,7 @@ function Main({ onClose, open }: { onClose: () => void; open: (m: Mode) => void 
     <Switch value={value} onValueChange={onChange} trackColor={{ true: t.accent, false: t.fill }} thumbColor="#FFFFFF" />
   );
   const method = s.prayerMethod === 'auto' ? autoMethod(city.country) : s.prayerMethod;
-  const methodName = METHODS.find((m) => m.id === method)?.name ?? String(method);
+  const methodName = tr(METHODS.find((m) => m.id === method)?.name ?? String(method));
   const [checking, setChecking] = useState(false);
 
   return (
@@ -56,13 +65,14 @@ function Main({ onClose, open }: { onClose: () => void; open: (m: Mode) => void 
         <Group header={tr('Appearance')}>
           <Row label={tr('Language')} value={tr(LANGS.find((l) => l.id === s.language)!.label)} onPress={() => open('language')} right={<Chevron />} />
           <Row label={tr('Theme')} value={tr(THEMES.find((m) => m.id === s.theme)!.label)} onPress={() => open('theme')} right={<Chevron />} />
+          <Row label={tr('Start view')} value={tr(VIEWS.find((v) => v.id === s.view)!.label)} onPress={() => open('view')} right={<Chevron />} />
         </Group>
 
         <Group header={tr('Daily page')} footer={tr('Pull the page down to tear it off')}>
           <Row label={tr('Daily page')} right={sw(s.dailyPage, (v) => update({ dailyPage: v }))} />
           <Row
             label={tr('Location')}
-            value={s.cityId === 'auto' ? `${tr('Automatic')} · ${city.name}` : city.name}
+            value={s.cityId === 'auto' ? `${tr('Automatic')} · ${cityName(city)}` : cityName(city)}
             onPress={() => open('city')}
             right={<Chevron />}
           />
@@ -137,11 +147,18 @@ function Picker({ mode, onBack }: { mode: Exclude<Mode, 'main'>; onBack: () => v
     update(patch);
     onBack();
   };
-  const title = mode === 'city' ? tr('Location') : mode === 'method' ? tr('Calculation method') : mode === 'theme' ? tr('Theme') : tr('Language');
+  const title = mode === 'city' ? tr('Location') : mode === 'method' ? tr('Calculation method') : mode === 'theme' ? tr('Theme') : mode === 'view' ? tr('Start view') : tr('Language');
   return (
     <>
       <SheetHeader title={title} onCancel={onBack} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        {mode === 'view' && (
+          <Group footer={tr('Last used opens the view you had open when you left the app.')}>
+            {VIEWS.map((v) => (
+              <Row key={v.id} label={tr(v.label)} onPress={() => pick({ view: v.id })} right={check(s.view === v.id)} />
+            ))}
+          </Group>
+        )}
         {mode === 'theme' && (
           <Group>
             {THEMES.map((m) => (
@@ -159,11 +176,11 @@ function Picker({ mode, onBack }: { mode: Exclude<Mode, 'main'>; onBack: () => v
         {mode === 'city' && (
           <>
             <Group>
-              <Row label={`${tr('Automatic (time zone)')} · ${autoCity().name}`} onPress={() => pick({ cityId: 'auto' })} right={check(s.cityId === 'auto')} />
+              <Row label={`${tr('Automatic (time zone)')} · ${cityName(autoCity())}`} onPress={() => pick({ cityId: 'auto' })} right={check(s.cityId === 'auto')} />
             </Group>
             <Group>
               {CITIES.map((c) => (
-                <Row key={c.id} label={c.name} onPress={() => pick({ cityId: c.id })} right={check(s.cityId === c.id)} />
+                <Row key={c.id} label={cityName(c)} onPress={() => pick({ cityId: c.id })} right={check(s.cityId === c.id)} />
               ))}
             </Group>
           </>
@@ -172,14 +189,14 @@ function Picker({ mode, onBack }: { mode: Exclude<Mode, 'main'>; onBack: () => v
           <>
             <Group>
               <Row
-                label={`${tr('Automatic')} · ${METHODS.find((m) => m.id === autoMethod(city.country))?.name}`}
+                label={`${tr('Automatic')} · ${tr(METHODS.find((m) => m.id === autoMethod(city.country))?.name ?? '')}`}
                 onPress={() => pick({ prayerMethod: 'auto' })}
                 right={check(s.prayerMethod === 'auto')}
               />
             </Group>
             <Group>
               {METHODS.map((m) => (
-                <Row key={m.id} label={m.name} onPress={() => pick({ prayerMethod: m.id })} right={check(s.prayerMethod === m.id)} />
+                <Row key={m.id} label={tr(m.name)} onPress={() => pick({ prayerMethod: m.id })} right={check(s.prayerMethod === m.id)} />
               ))}
             </Group>
           </>

@@ -58,22 +58,25 @@ export function PaperGrain({ dark }: { dark: boolean }) {
         locations={[0, 0.45, 1]}
         style={styles.grain}
       />
-      {/* aged, slightly darker paper toward the left and right edges */}
-      <LinearGradient
-        pointerEvents="none"
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        colors={dark ? ['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.25)'] : ['rgba(130,95,35,0.10)', 'rgba(130,95,35,0)', 'rgba(130,95,35,0)', 'rgba(130,95,35,0.10)']}
-        locations={[0, 0.07, 0.93, 1]}
-        style={styles.grain}
-      />
-      {/* the bottom of a hanging sheet curls up a little: shade, then a thin catch-light at the lip */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={['rgba(0,0,0,0)', dark ? 'rgba(0,0,0,0.28)' : 'rgba(90,60,20,0.10)', dark ? 'rgba(255,240,210,0.06)' : 'rgba(255,255,255,0.55)']}
-        locations={[0, 0.85, 1]}
-        style={styles.curl}
-      />
+      {/* dark paper only (white paper stays clean): aged edges, and a slight curl at the bottom */}
+      {dark && (
+        <LinearGradient
+          pointerEvents="none"
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.25)']}
+          locations={[0, 0.07, 0.93, 1]}
+          style={styles.grain}
+        />
+      )}
+      {dark && (
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.28)', 'rgba(255,240,210,0.06)']}
+          locations={[0, 0.85, 1]}
+          style={styles.curl}
+        />
+      )}
     </>
   );
 }
@@ -98,10 +101,15 @@ export const inkBleed = (color: string) =>
  * rings that come over the top edge and go down into one square punched hole, with paper
  * showing between the loops. It overlaps the sheet's top edge; put it just before the sheet.
  */
+/** How much bigger the wire is drawn: larger on a tablet, as on a big wall calendar. */
+export const bindingScale = (screenWidth: number) => (screenWidth >= 700 ? 1.45 : 1);
+/** Distance (pt) from the sheet's top edge to just below the punched holes: where a sheet tears off. */
+export const tearLine = (screenWidth: number) => Math.round(9 * bindingScale(screenWidth)) + 3;
+
 export function Binding({ dark }: { dark: boolean; rings?: number[] }) {
   const [w, setW] = React.useState(0);
-  // bigger wire on a tablet, as on a big wall calendar; the paper edge stays at 10 pt from the top
-  const k = useWindowDimensions().width >= 700 ? 1.45 : 1;
+  // the paper edge stays at 10 pt from the top of the binding
+  const k = bindingScale(useWindowDimensions().width);
   const lw = LOOP_W * k;
   const pitch = PITCH * k;
   const n = w > 0 ? Math.max(1, Math.floor((w - 10 - lw) / pitch) + 1) : 0;

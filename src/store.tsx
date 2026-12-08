@@ -3,9 +3,11 @@ import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as dav from './lib/caldav';
-import { addExdate, Alarm, buildIcs, EventDraft, expandEvents, newUid, parseCalendar, patchIcs, Repeat, VEvent } from './lib/ics';
+import { addExdate, Alarm, buildIcs, EventDraft, EventKind, expandEvents, newUid, parseCalendar, patchIcs, Repeat, VEvent } from './lib/ics';
 import { addMonths, startOfMonth } from './lib/dates';
 import { CAL_COLORS } from './theme';
+import { feedUrl, mergeIcs, splitIcs } from './lib/icsio';
+import { tr } from './i18n';
 
 export interface Account {
   id: string;
@@ -25,6 +27,8 @@ export interface Calendar {
   ctag?: string;
   visible: boolean;
   fetched?: boolean;
+  /** Subscribed calendar link (read-only, refreshed with every sync). */
+  feed?: string;
 }
 export interface Resource {
   href: string;
@@ -52,6 +56,7 @@ export interface EventItem {
   alarms: Alarm[];
   repeat: Repeat;
   rruleRaw?: string;
+  kind: EventKind;
 }
 
 interface Data {
@@ -65,6 +70,9 @@ interface Data {
 const LOCAL_ACCOUNT: Account = { id: 'local', kind: 'local', title: 'On My Phone' };
 const LOCAL_CAL: Calendar = { id: 'local:calendar', accountId: 'local', name: 'Calendar', color: '#FF9500', visible: true };
 const EMPTY: Data = { accounts: [LOCAL_ACCOUNT], calendars: [LOCAL_CAL], resources: {}, defaultCalendarId: LOCAL_CAL.id };
+/** Names of the built-in account and calendar in the UI language. */
+export const calName = (c: Pick<Calendar, 'id' | 'name'>) => (c.id === LOCAL_CAL.id ? tr('Calendar') : c.name);
+export const accTitle = (a: Pick<Account, 'kind' | 'title'>) => (a.kind === 'local' ? tr('On My Phone') : a.title);
 const STORAGE_KEY = 'glasscal:data:v1';
 const SYNC_EVERY_MS = 5 * 60 * 1000;
 
@@ -95,6 +103,12 @@ interface Store {
   syncAll(): Promise<void>;
   saveEvent(draft: EventDraft, calendarId: string, existing?: EventItem): Promise<void>;
   deleteEvent(item: EventItem, mode: 'one' | 'all'): Promise<void>;
+  /** Adds the events of a calendar file as a new calendar on this device. Returns how many were added. */
+  importIcs(text: string, fallbackName: string): number;
+  subscribe(link: string): Promise<number>;
+  removeCalendar(id: string): void;
+  /** Every event of the user's own visible calendars (not subscriptions) as one .ics file. */
+  exportIcs(): { ics: string; count: number };
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -212,11 +226,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     syncingRef.current = true;
     setSyncing(true);
     try {
-      await Promise.allSettled(dataRef.current.accounts.map(syncAccount));
+      await Promise.allSettled([
+        ...dataRef.current.accounts.map(syncAccount),
+        ...dataRef.current.calendars.filter((c) => c.feed).map((c) => refreshFeed(c.id).catch(() => {})),
+      ]);
     } finally {
       syncingRef.current = false;
       setSyncing(false);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncAccount]);
 
   useEffect(() => {
@@ -268,6 +286,78 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [update],
   );
 
+  // ---- import / export
+  const addCalendarFrom = (text: string, fallbackName: string, feed?: string, replaceId?: string): number => {
+    const parsed = splitIcs(text);
+    if (!parsed.events.length && !replaceId) throw new Error('No events found in this calendar.');
+    const d0 = dataRef.current;
+    const id = replaceId ?? `local:import:${Date.now().toString(36)}`;
+    const used = new Set(d0.calendars.map((c) => c.color));
+    update((d) => {
+      const resources = Object.fromEntries(Object.entries(d.resources).filter(([, r]) => r.calendarId !== id));
+      for (const e of parsed.events) {
+        const href = `${id}:${e.uid}`;
+        resources[href] = { href, calendarId: id, ics: e.ics };
+      }
+      const old = d.calendars.find((c) => c.id === id);
+      const cal: Calendar = old
+        ? { ...old, fetched: true }
+        : {
+            id, accountId: LOCAL_ACCOUNT.id, name: (parsed.name || fallbackName).slice(0, 60),
+            color: parsed.color ?? CAL_COLORS.find((c) => !used.has(c)) ?? CAL_COLORS[d.calendars.length % CAL_COLORS.length],
+            visible: true, fetched: true, feed,
+          };
+      return { ...d, resources, calendars: old ? d.calendars.map((c) => (c.id === id ? cal : c)) : [...d.calendars, cal] };
+    });
+    return parsed.events.length;
+  };
+
+  const importIcs = useCallback((text: string, fallbackName: string) => addCalendarFrom(text, fallbackName),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [update]);
+
+  const fetchFeed = async (url: string) => {
+    const res = await fetch(url, { headers: { Accept: 'text/calendar, */*' } });
+    if (!res.ok) throw new Error(`The link answered ${res.status}.`);
+    const text = await res.text();
+    if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('This link is not a calendar.');
+    return text;
+  };
+
+  const refreshFeed = async (id: string) => {
+    const cal = dataRef.current.calendars.find((c) => c.id === id);
+    if (!cal?.feed) return;
+    addCalendarFrom(await fetchFeed(cal.feed), cal.name, cal.feed, id);
+  };
+
+  const subscribe = useCallback(async (link: string) => {
+    const url = feedUrl(link);
+    if (!url) throw new Error('Enter a calendar link that starts with https:// or webcal://');
+    const existing = dataRef.current.calendars.find((c) => c.feed === url);
+    const text = await fetchFeed(url);
+    let host = 'Calendar';
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+    return addCalendarFrom(text, host, url, existing?.id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [update]);
+
+  const removeCalendar = useCallback((id: string) => {
+    if (id === LOCAL_CAL.id) return;
+    update((d) => ({
+      ...d,
+      calendars: d.calendars.filter((c) => c.id !== id),
+      resources: Object.fromEntries(Object.entries(d.resources).filter(([, r]) => r.calendarId !== id)),
+      defaultCalendarId: d.defaultCalendarId === id ? LOCAL_CAL.id : d.defaultCalendarId,
+    }));
+  }, [update]);
+
+  const exportIcs = useCallback(() => {
+    const d = dataRef.current;
+    const mine = new Set(d.calendars.filter((c) => c.visible && !c.feed).map((c) => c.id));
+    const list = Object.values(d.resources).filter((r) => mine.has(r.calendarId)).map((r) => r.ics);
+    return { ics: mergeIcs(list, 'Calender'), count: list.length };
+  }, []);
+
   const setRemindersEnabled = useCallback((on: boolean) => update((d) => ({ ...d, remindersEnabled: on })), [update]);
 
   const toggleCalendar = useCallback(
@@ -295,11 +385,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           out.push({
             key: `${r.href}#${o.instanceTime}`,
             href: r.href, calendarId: cal.id, color: cal.color, uid: o.ev.uid,
-            title: o.ev.summary || 'New Event', location: o.ev.location, notes: o.ev.description, url: o.ev.url,
+            title: o.ev.summary || tr('New Event'), location: o.ev.location, notes: o.ev.description, url: o.ev.url,
             start: o.start, end: o.end, allDay: o.ev.allDay,
             recurring: o.recurring, isOverride: o.ev.recurrenceId !== undefined, instanceTime: o.instanceTime,
             seriesStart: series.start, alarms: o.ev.alarms,
-            repeat: repeatOf(series), rruleRaw: series.rruleRaw,
+            repeat: repeatOf(series), rruleRaw: series.rruleRaw, kind: series.kind,
           });
         }
       }
@@ -395,8 +485,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       accounts: data.accounts, calendars: data.calendars, defaultCalendarId: data.defaultCalendarId,
       remindersEnabled: data.remindersEnabled !== false, setRemindersEnabled,
       eventsInRange, toggleCalendar, addICloud, removeAccount, syncAll, saveEvent, deleteEvent,
+      importIcs, subscribe, removeCalendar, exportIcs,
     }),
-    [ready, syncing, version, data, eventsInRange, toggleCalendar, setRemindersEnabled, addICloud, removeAccount, syncAll, saveEvent, deleteEvent],
+    [ready, syncing, version, data, eventsInRange, toggleCalendar, setRemindersEnabled, addICloud, removeAccount, syncAll, saveEvent, deleteEvent, importIcs, subscribe, removeCalendar, exportIcs],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

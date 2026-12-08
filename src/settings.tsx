@@ -11,6 +11,10 @@ export interface Settings {
   language: 'system' | Lang;
   /** Light or dark paper; 'system' follows the phone. */
   theme: 'system' | 'light' | 'dark';
+  /** The view the app opens on: the last one used (month sheet or daily page). */
+  /** Which view the app opens on; 'last' = the one open when the app was left. */
+  view: 'last' | 'month' | 'day';
+  lastView: 'month' | 'day';
   /** 'auto' follows the phone's time zone. */
   cityId: 'auto' | string;
   tamilDate: boolean;
@@ -28,7 +32,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  language: 'system', theme: 'system', cityId: 'auto',
+  language: 'system', theme: 'system', view: 'last', lastView: 'month', cityId: 'auto',
   tamilDate: false, panchang: false, hijri: false, hijriAdjust: 0,
   prayer: false, prayerNotify: false, prayerMethod: 'auto', asrSchool: 0,
   dailyPage: true,
@@ -59,13 +63,29 @@ const SettingsContext = createContext<Ctx>({
   settings: DEFAULTS, ready: false, update: () => {}, lang: 'en', city: autoCity(),
 });
 
+function applyTheme(theme: Settings['theme']) {
+  // not available on web, where the page simply follows the browser
+  if (typeof Appearance.setColorScheme === 'function') Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme);
+}
+
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
-      .then((raw) => raw && setSettings({ ...DEFAULTS, ...JSON.parse(raw) }))
+      .then((raw) => {
+        if (!raw) return;
+        const stored = JSON.parse(raw);
+        const saved: Settings = { ...DEFAULTS, ...stored };
+        // 1.1.x saved the view in use as the start view: it becomes "last used".
+        if (!stored.lastView && (stored.view === 'month' || stored.view === 'day')) {
+          saved.lastView = stored.view;
+          saved.view = 'last';
+        }
+        applyTheme(saved.theme); // before the first frame, so a light app never opens dark first
+        setSettings(saved);
+      })
       .catch(() => {})
       .finally(() => setReady(true));
   }, []);
@@ -79,9 +99,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // The whole app (and system dialogs) follow this; useColorScheme() reports the override.
-  useEffect(() => {
-    Appearance.setColorScheme(settings.theme === 'system' ? 'unspecified' : settings.theme);
-  }, [settings.theme]);
+  useEffect(() => applyTheme(settings.theme), [settings.theme]);
 
   const lang = settings.language === 'system' ? systemLang() : settings.language;
   setLang(lang); // before children render, so formatters see it
@@ -95,7 +113,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const city = useMemo(() => (settings.cityId === 'auto' ? autoCity(zone) : cityById(settings.cityId)), [settings.cityId, zone]);
 
   const value = useMemo(() => ({ settings, ready, update, lang, city }), [settings, ready, update, lang, city]);
-  return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
+  // Nothing is drawn until the saved settings are in (a few ms): the first frame already has the
+  // right theme and language instead of flashing the defaults.
+  return <SettingsContext.Provider value={value}>{ready ? children : null}</SettingsContext.Provider>;
 }
 
 export const useSettings = () => useContext(SettingsContext);

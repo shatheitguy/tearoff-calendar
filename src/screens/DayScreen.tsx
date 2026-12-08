@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { shownTitle } from '../lib/kinds';
 import { GestureResponderEvent, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme';
 import { EventItem, useStore } from '../store';
 import { addDays, fmtDateLong, fmtHour, fmtTime, MONTHS, sameDay, startOfDay, startOfWeek, WEEKDAY_LETTERS } from '../lib/dates';
 import { GlassGroup } from '../ui/Glass';
-import { BackCapsule, BottomBar, PageTransition, TopBar } from './Chrome';
+import { BackCapsule, BottomBar, PageTransition, TopBar, useOptions } from './Chrome';
 import type { NavProps } from './MonthScreen';
 import { tr } from '../i18n';
 
@@ -51,6 +52,7 @@ function layout(events: EventItem[], day: Date): Placed[] {
 
 export function DayScreen(p: NavProps & { onBack: () => void; onDailyPage: () => void }) {
   const t = useTheme();
+  const options = useOptions([]);
   const store = useStore();
   const [dir, setDir] = useState(1);
   const [width, setWidth] = useState(0);
@@ -110,10 +112,12 @@ export function DayScreen(p: NavProps & { onBack: () => void; onDailyPage: () =>
         <GlassGroup
           items={[
             { icon: 'document-text-outline', label: tr('Daily page'), onPress: p.onDailyPage },
+            options.item,
             { icon: 'add', label: tr('New event'), onPress: () => p.onAdd(), color: t.accent },
           ]}
         />
       </TopBar>
+      {options.menu}
 
       <View {...weekPan.panHandlers} style={[styles.weekStrip, { borderBottomColor: t.separator }]}>
         <PageTransition k={week[0].toDateString()} dir={dir}>
@@ -143,7 +147,7 @@ export function DayScreen(p: NavProps & { onBack: () => void; onDailyPage: () =>
           <View style={{ flex: 1, gap: 3 }}>
             {allDay.map((e) => (
               <Pressable key={e.key} onPress={() => p.onOpenEvent(e)} style={[styles.chip, { backgroundColor: e.color + '33' }]}>
-                <Text style={[styles.chipText, { color: t.label }]} numberOfLines={1}>{e.title}</Text>
+                <Text style={[styles.chipText, { color: t.label }]} numberOfLines={1}>{shownTitle(e)}</Text>
               </Pressable>
             ))}
           </View>
@@ -175,7 +179,7 @@ export function DayScreen(p: NavProps & { onBack: () => void; onDailyPage: () =>
                 },
               ]}
             >
-              <Text style={[styles.blockTitle, { color: t.label }]} numberOfLines={height > 40 ? 2 : 1}>{e.title}</Text>
+              <Text style={[styles.blockTitle, { color: t.label }]} numberOfLines={height > 40 ? 2 : 1}>{shownTitle(e)}</Text>
               {height > 44 && (
                 <Text style={[styles.blockSub, { color: t.secondary }]} numberOfLines={1}>
                   {fmtTime(e.start)}{e.location ? ` · ${e.location}` : ''}
@@ -185,7 +189,7 @@ export function DayScreen(p: NavProps & { onBack: () => void; onDailyPage: () =>
           ))}
           {isToday && (
             <View pointerEvents="none" style={[styles.nowRow, { top: nowTop }]}>
-              <Text style={[styles.nowLabel, { color: t.accent }]}>{fmtTime(now).replace(/ (AM|PM)/, '')}</Text>
+              <Text style={[styles.nowLabel, { color: t.accent }]}>{fmtTime(now).replace(/\s\S+$/, '')}</Text>
               <View style={[styles.nowDot, { backgroundColor: t.accent }]} />
               <View style={[styles.nowLine, { backgroundColor: t.accent }]} />
             </View>

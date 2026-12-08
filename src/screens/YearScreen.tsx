@@ -3,13 +3,14 @@
 // Tamil and Hijri lines follow the same settings as the daily page.
 
 import React, { useMemo, useRef, useState } from 'react';
+import { monthName, pname } from '../lib/pname';
 import { PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme';
 import { MONTHS, sameDay, WEEKDAYS } from '../lib/dates';
 import { GlassGroup } from '../ui/Glass';
 import { useLayout } from '../ui/layout';
-import { BottomBar, PageTransition, TopBar } from './Chrome';
-import { tr } from '../i18n';
+import { BottomBar, PageTransition, TopBar, useOptions } from './Chrome';
+import { loc, tr } from '../i18n';
 import { useSettings } from '../settings';
 import { Binding, inkBleed, PaperGrain, paperPalette, printInk, Wall } from '../ui/Paper';
 import { holidaysOn, Holiday } from '../lib/holidays';
@@ -18,6 +19,7 @@ import { arabicDigits, hijri, HIJRI_MONTHS } from '../lib/hijri';
 
 export function YearScreen(p: { year: number; onChangeYear: (delta: number) => void; onOpenMonth: (m: Date) => void; onToday: () => void; onCalendars: () => void; onAdd: () => void }) {
   const t = useTheme();
+  const options = useOptions([]);
   const L = useLayout();
   const { settings: s, city, lang } = useSettings();
   const pal = paperPalette(t.dark);
@@ -52,9 +54,9 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
       }),
     [y, city.id, s.hijriAdjust],
   );
-  const tamilYears = s.tamilDate ? [...new Set([tamilYearOn(y, 1, 1, city).ta, tamilYearOn(y, 12, 31, city).ta])].join(' / ') : '';
-  const hijriYears = s.hijri ? [...new Set([hijri(y, 1, 1, s.hijriAdjust).year, hijri(y, 12, 31, s.hijriAdjust).year])].map((n) => (lang === 'ar' ? arabicDigits(n) : n)).join(' – ') + (lang === 'ar' ? ' هـ' : ' AH') : '';
-  const heads = WEEKDAYS.map((w) => (lang === 'en' ? w[0] : w.slice(0, lang === 'ar' ? 2 : 1)));
+  const tamilYears = s.tamilDate ? [...new Set([pname(tamilYearOn(y, 1, 1, city)), pname(tamilYearOn(y, 12, 31, city))])].join(' / ') : '';
+  const hijriYears = s.hijri ? [...new Set([hijri(y, 1, 1, s.hijriAdjust).year, hijri(y, 12, 31, s.hijriAdjust).year])].map((n) => (lang === 'ar' ? arabicDigits(n) : n)).join(' – ') + ' ' + tr('AH') : '';
+  const heads = WEEKDAYS.map((w, i) => (lang === 'en' ? w[0] : lang === 'hi' || lang === 'ml' ? loc().letters[i] : w.slice(0, lang === 'ar' ? 2 : 1)));
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
@@ -66,8 +68,14 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
             { icon: 'chevron-forward', label: tr('Next year'), onPress: () => change.current(1) },
           ]}
         />
-        <GlassGroup items={[{ icon: 'add', label: tr('New event'), onPress: p.onAdd, color: t.accent }]} />
+        <GlassGroup
+          items={[
+            options.item,
+            { icon: 'add', label: tr('New event'), onPress: p.onAdd, color: t.accent },
+          ]}
+        />
       </TopBar>
+      {options.menu}
       <ScrollView contentContainerStyle={{ paddingBottom: 110, paddingHorizontal: 10, paddingTop: 14 }} {...pan.panHandlers}>
         <PageTransition k={String(y)} dir={dir}>
           <View style={styles.shadow}>
@@ -78,7 +86,7 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
                 <View style={[styles.band, { backgroundColor: band }]}>
                   <Text style={[styles.bandYear, { color: bandText }, { color: bandText }]}>{y}</Text>
                   <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                    {!!tamilYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{tamilYears + ' வருடம்'}</Text>}
+                    {!!tamilYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{tr('{y} year', { y: tamilYears })}</Text>}
                     {!!hijriYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1}>{hijriYears}</Text>}
                   </View>
                 </View>
@@ -92,9 +100,9 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
                     while (cells.length < 42) cells.push(null);
                     const redDays = new Set(hols[m].filter(([, h]) => h.some((x) => x.major)).map(([d]) => d));
                     const marks = s.tamilDate ? monthMarks(y, m + 1, city) : null;
-                    const tamilSpan = marks ? [...new Set(marks.map((k) => k.tamilMonth.ta))].join(' - ') : '';
+                    const tamilSpan = marks ? [...new Set(marks.map((k) => monthName(k.tamilMonth)))].join(' - ') : '';
                     const hijriSpan = s.hijri
-                      ? [...new Set([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => (lang === 'ar' ? HIJRI_MONTHS[h.month - 1].ar : tr(HIJRI_MONTHS[h.month - 1].en))))].join(' - ')
+                      ? [...new Set([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => pname(HIJRI_MONTHS[h.month - 1])))].join(' - ')
                       : '';
                     return (
                       <Pressable

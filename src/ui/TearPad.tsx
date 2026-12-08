@@ -12,10 +12,10 @@
 // Every frame only updates transforms on views that are cached as textures; nothing re-renders.
 
 import React, { ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, PanResponder, Platform, StyleSheet, View, ViewStyle } from 'react-native';
+import { Animated, Easing, Image, PanResponder, Platform, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Binding, PaperGrain, paperPalette } from './Paper';
+import { Binding, PaperGrain, paperPalette, tearLine } from './Paper';
 
 const CRUMPLE = require('../../assets/crumple.png');
 const TORN = require('../../assets/torn-edge.png');
@@ -31,6 +31,21 @@ const FLICK = 0.55; // px/ms: faster than this along the pull rips the sheet
 type Mode = 'none' | 'wait' | 'peel' | 'stick';
 const BLOCK = 16; // px of page block under the top sheet when the whole year is still to come
 const DECIDE = 10; // px of travel before the direction is locked in
+
+/**
+ * Parts of a sheet that are not for tearing (the events list on the daily page) mark a touch
+ * that starts on them; the pad then lets that swipe go instead of turning the page.
+ */
+export const TearGuard = React.createContext<{ current: boolean }>({ current: false });
+/** Props for a view whose touches must never tear the sheet. */
+export function useNoTear() {
+  const g = React.useContext(TearGuard);
+  return {
+    onTouchStart: () => (g.current = true),
+    onTouchEnd: () => (g.current = false),
+    onTouchCancel: () => (g.current = false),
+  };
+}
 
 export function TearPad({
   pageKey,
@@ -58,6 +73,9 @@ export function TearPad({
   left?: number;
 }) {
   const pal = paperPalette(dark);
+  const tear = tearLine(useWindowDimensions().width);
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
   const [size, setSize] = useState({ w: 0, h: 0 });
   // While sticking, the fold layer shows the previous sheet and the current one waits underneath.
   // Keyed by page, so it switches off in the same render the page turns.
@@ -180,7 +198,8 @@ export function TearPad({
     a.foldRot.setValue(-(theta + 180));
     a.foldX.setValue(-e);
     a.torn.setValue(len > 4 ? 1 : 0);
-    a.cast.setValue(Math.min(0.2, len / diag / 2));
+    // the lifted sheet's shadow on the next one; kept light on white paper so it doesn't grey it out
+    a.cast.setValue(Math.min(darkRef.current ? 0.2 : 0.09, len / diag / (darkRef.current ? 2 : 4)));
     a.fade.setValue(len > diag * 1.6 ? Math.max(0, 1 - (len - diag * 1.6) / (diag * 0.5)) : 1);
   };
 
@@ -230,6 +249,7 @@ export function TearPad({
   // stuck back that state could keep a stale touch, so a plain tap looked like a long drag, tore
   // the page and never reached the day under the finger.
   const touch0 = useRef({ x: 0, y: 0 });
+  const guard = useRef(false);
   const trail = useRef<{ x: number; y: number; t: number }[]>([]);
   type Ev = { nativeEvent: { pageX: number; pageY: number; timestamp?: number } };
   const moved = (e: Ev) => ({ dx: e.nativeEvent.pageX - touch0.current.x, dy: e.nativeEvent.pageY - touch0.current.y });
@@ -261,8 +281,8 @@ export function TearPad({
         trail.current = [];
         return false;
       },
-      onMoveShouldSetPanResponder: (e) => !busy.current && e.nativeEvent.touches.length <= 1 && far(e, 8),
-      onMoveShouldSetPanResponderCapture: (e) => !busy.current && e.nativeEvent.touches.length <= 1 && far(e, 12),
+      onMoveShouldSetPanResponder: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 8),
+      onMoveShouldSetPanResponderCapture: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 12),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
         // Don't guess yet: the first real movement decides (and then locks) what this gesture is.
@@ -360,6 +380,7 @@ export function TearPad({
   const lines = Math.max(1, Math.round(blockH / 1.5));
 
   return (
+    <TearGuard.Provider value={guard}>
     <View style={[styles.wrap, fill && { flex: 1 }, style]}>
       <Binding dark={dark} />
       <View
@@ -418,6 +439,9 @@ export function TearPad({
 
         {ready && (
           <Animated.View
+            // box-none here and on the clip box: the box is far bigger than the page (so the fold can
+            // turn freely) and reaches over the top and bottom bars; only the page itself takes touches
+            pointerEvents="box-none"
             style={[
               abs,
               styles.top,
@@ -430,6 +454,7 @@ export function TearPad({
           >
             {/* rotated clipping box: everything past the fold line is cut away */}
             <Animated.View
+              pointerEvents="box-none"
               style={{
                 position: 'absolute', left: W / 2 - L / 2, top: H / 2 - L / 2, width: L, height: L, overflow: 'hidden',
                 transform: [{ translateX: a.boxX }, { translateY: a.boxY }, { rotate: deg(a.boxRot) }],
@@ -477,12 +502,18 @@ export function TearPad({
         )}
 
         {/* ragged stubs left in the binding by the sheets already torn off */}
-        <View pointerEvents="none" style={styles.stubs}>
-          <Image source={TORN_SHADOW} resizeMode="repeat" style={[styles.stubImg, { opacity: dark ? 0.9 : 1 }]} />
-          <Image source={TORN} resizeMode="repeat" style={[styles.stubImg, { tintColor: pal.paper }]} />
+        {/* The strip with the punched holes stays on the wires when a sheet tears off below them,
+            so a peel never lifts paper out from under the springs. */}
+        <View pointerEvents="none" style={[styles.stubs, { height: tear + 3 }]}>
+          <View style={[styles.stubBody, { height: tear - 3, backgroundColor: pal.paper }]}>
+            <PaperGrain dark={dark} />
+          </View>
+          <Image source={TORN_SHADOW} resizeMode="repeat" style={[styles.stubImg, { top: tear - 3, opacity: dark ? 0.9 : 1 }]} />
+          <Image source={TORN} resizeMode="repeat" style={[styles.stubImg, { top: tear - 3, tintColor: pal.paper }]} />
         </View>
       </View>
     </View>
+    </TearGuard.Provider>
   );
 }
 
@@ -501,7 +532,8 @@ const styles = StyleSheet.create({
   board: { position: 'absolute', top: -6, left: -5, right: -5, bottom: -(BLOCK + 7), borderRadius: 3, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   block: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
   cast: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000' },
-  stubs: { position: 'absolute', top: 0, left: 0, right: 0, height: 6, overflow: 'hidden', zIndex: 3 },
+  stubs: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden', zIndex: 3, borderTopLeftRadius: 1.5, borderTopRightRadius: 1.5 },
+  stubBody: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   stubImg: { position: 'absolute', top: 0, left: 0, width: '100%', height: 6 },
   flapBody: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 4, overflow: 'hidden', borderTopLeftRadius: 2, borderTopRightRadius: 2 },
   flapTear: { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: 6 },

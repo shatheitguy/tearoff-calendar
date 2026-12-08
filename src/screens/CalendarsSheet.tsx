@@ -4,30 +4,40 @@ import * as Notifications from 'expo-notifications';
 import { REMINDER_DAYS, remindersSupported } from '../reminders';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
-import { useStore } from '../store';
+import { accTitle, calName, useStore } from '../store';
 import { fmtAgo } from '../lib/dates';
 import { Group, Row, Sheet, SheetHeader } from '../ui/Sheet';
 import { GlassButton } from '../ui/Glass';
 import { tr } from '../i18n';
+import * as DocumentPicker from 'expo-document-picker';
+import * as Sharing from 'expo-sharing';
+import { File, Paths } from 'expo-file-system';
 
 export function CalendarsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const [adding, setAdding] = useState(false);
+  const [mode, setMode] = useState<'list' | 'icloud' | 'link'>('list');
   const close = () => {
-    setAdding(false);
+    setMode('list');
     onClose();
   };
+  const back = () => setMode('list');
   return (
     <Sheet visible={visible} onClose={close}>
-      {visible && (adding ? <AddICloud onBack={() => setAdding(false)} /> : <List onClose={close} onAdd={() => setAdding(true)} />)}
+      {visible &&
+        (mode === 'icloud' ? <AddICloud onBack={back} /> : mode === 'link' ? <Subscribe onBack={back} /> : (
+          <List onClose={close} onAdd={() => setMode('icloud')} onLink={() => setMode('link')} />
+        ))}
     </Sheet>
   );
 }
 
-function List({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
+function List({ onClose, onAdd, onLink }: { onClose: () => void; onAdd: () => void; onLink: () => void }) {
   const t = useTheme();
   const store = useStore();
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const hasICloud = store.accounts.some((a) => a.kind === 'icloud');
+  const [note, setNote] = useState('');
+  const [editingRaw, setEditing] = useState(false);
+  const editing = editingRaw && store.calendars.some((c) => removable(c.id));
   return (
     <>
       <SheetHeader title={tr('Calendars')} onCancel={onClose} onDone={onClose} />
@@ -37,15 +47,17 @@ function List({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
           return (
             <View key={acc.id}>
               <Group
-                header={acc.kind === 'icloud' ? `iCloud · ${acc.username}` : acc.title}
+                header={acc.kind === 'icloud' ? `iCloud · ${acc.username}` : accTitle(acc)}
                 footer={acc.kind === 'icloud' ? acc.error ?? fmtAgo(acc.lastSync) : undefined}
               >
                 {cals.length === 0 && <Row label={tr(store.syncing ? 'Loading calendars…' : 'No calendars')} color={t.secondary} />}
                 {cals.map((c) => (
                   <Row
                     key={c.id}
-                    label={c.name}
-                    onPress={() => store.toggleCalendar(c.id)}
+                    label={calName(c)}
+                    value={c.feed ? tr('Subscribed') : undefined}
+                    onPress={() => (editing && removable(c.id) ? store.removeCalendar(c.id) : store.toggleCalendar(c.id))}
+                    right={editing && removable(c.id) ? <Text style={{ color: t.accent, fontWeight: '700' }}>{tr('Remove')}</Text> : undefined}
                     icon={
                       <View style={[styles.check, { borderColor: c.color, backgroundColor: c.visible ? c.color : 'transparent' }]}>
                         {c.visible && <Ionicons name="checkmark" size={15} color="#fff" />}
@@ -70,7 +82,118 @@ function List({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
         <Group footer={hasICloud ? undefined : tr('Sync with the same calendars you see on your iPhone, iPad and Mac.')}>
           <Row label={tr('Add iCloud Account')} color={t.accent} onPress={onAdd} icon={<Ionicons name="cloud-outline" size={22} color={t.accent} />} />
         </Group>
+        <ImportExport onLink={onLink} note={note} setNote={setNote} editing={editing} setEditing={setEditing} />
         {remindersSupported && <RemindersGroup />}
+      </ScrollView>
+    </>
+  );
+}
+
+const removable = (id: string) => id.startsWith('local:import:');
+
+function ImportExport(p: { onLink: () => void; note: string; setNote: (s: string) => void; editing: boolean; setEditing: (b: boolean) => void }) {
+  const t = useTheme();
+  const store = useStore();
+  const imported = store.calendars.some((c) => removable(c.id));
+
+  const importFile = async () => {
+    p.setNote('');
+    try {
+      const res = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+      if (res.canceled || !res.assets?.length) return;
+      const a = res.assets[0];
+      const text = Platform.OS === 'web' && a.file ? await a.file.text() : await new File(a.uri).text();
+      const n = store.importIcs(text, (a.name || 'Imported').replace(/\.(ics|ical|ifb|icalendar|txt)$/i, ''));
+      p.setNote(tr('Added {n} events.', { n }));
+    } catch (e) {
+      p.setNote(e instanceof Error ? tr(e.message) : String(e));
+    }
+  };
+
+  const exportAll = async () => {
+    p.setNote('');
+    try {
+      const { ics, count } = store.exportIcs();
+      if (!count) {
+        p.setNote(tr('There are no events to export.'));
+        return;
+      }
+      if (Platform.OS === 'web') {
+        const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'calendar.ics';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      } else {
+        const f = new File(Paths.cache, 'calendar.ics');
+        if (f.exists) f.delete();
+        f.create();
+        f.write(ics);
+        await Sharing.shareAsync(f.uri, { mimeType: 'text/calendar', UTI: 'com.apple.ical.ics', dialogTitle: tr('Export Calendar') });
+      }
+      p.setNote(tr('Exported {n} events.', { n: count }));
+    } catch (e) {
+      p.setNote(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <Group
+      header={tr('Import & Export')}
+      footer={p.note || tr('Import a calendar file (.ics) from Google, Outlook, Apple or any app, or subscribe to a calendar link. Export saves your own events as one .ics file.')}
+    >
+      <Row label={tr('Import Calendar File')} color={t.accent} onPress={importFile} icon={<Ionicons name="download-outline" size={22} color={t.accent} />} />
+      <Row label={tr('Subscribe to Calendar Link')} color={t.accent} onPress={p.onLink} icon={<Ionicons name="link-outline" size={22} color={t.accent} />} />
+      <Row label={tr('Export Calendar')} color={t.accent} onPress={exportAll} icon={<Ionicons name="share-outline" size={22} color={t.accent} />} />
+      {imported && (
+        <Row
+          label={tr(p.editing ? 'Done' : 'Remove Imported Calendars')}
+          color={t.accent}
+          onPress={() => p.setEditing(!p.editing)}
+          icon={<Ionicons name={p.editing ? 'checkmark' : 'trash-outline'} size={22} color={t.accent} />}
+        />
+      )}
+    </Group>
+  );
+}
+
+function Subscribe({ onBack }: { onBack: () => void }) {
+  const t = useTheme();
+  const store = useStore();
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await store.subscribe(link);
+      onBack();
+    } catch (e) {
+      setError(e instanceof Error ? tr(e.message) : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <SheetHeader title={tr('Calendar Link')} onCancel={onBack} onDone={submit} doneDisabled={!link.trim() || busy} right={busy ? <View style={{ width: 44 }}><ActivityIndicator color={t.accent} /></View> : undefined} />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+        <Group footer={error || tr('Paste a public calendar link (https:// or webcal://), for example a holiday calendar or the iCal address from Google Calendar. It refreshes when the app syncs.')}>
+          <TextInput
+            value={link}
+            onChangeText={setLink}
+            placeholder="webcal://"
+            placeholderTextColor={t.tertiary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            autoFocus
+            onSubmitEditing={submit}
+            style={{ color: error ? t.accent : t.label, fontSize: 17, paddingHorizontal: 16, paddingVertical: 12 }}
+          />
+        </Group>
       </ScrollView>
     </>
   );

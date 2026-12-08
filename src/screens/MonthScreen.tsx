@@ -1,32 +1,39 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { monthName as tamilMonthName, pname } from '../lib/pname';
+import { shownTitle } from '../lib/kinds';
 import { PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme';
 import { useStore, EventItem } from '../store';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addDays, fmtDayHeader, fmtTime, MONTHS, sameDay, startOfDay, WEEKDAYS } from '../lib/dates';
 import { useSettings } from '../settings';
-import { monthMarks, TAMIL_WEEKDAYS, tamilYearOn } from '../lib/panchang';
-import { ARABIC_WEEKDAYS, arabicDigits, hijri, HIJRI_MONTHS } from '../lib/hijri';
-import { holidayName, holidaysOn } from '../lib/holidays';
+import { monthMarks, tamilYearOn } from '../lib/panchang';
+import { arabicDigits, hijri, HIJRI_MONTHS } from '../lib/hijri';
+import { holidaysOn } from '../lib/holidays';
 import { useLayout } from '../ui/layout';
 import { GlassGroup } from '../ui/Glass';
-import { BackCapsule, BottomBar, PageTransition, TopBar } from './Chrome';
+import { BackCapsule, BottomBar, PageTransition, TopBar, useOptions } from './Chrome';
 import { tr } from '../i18n';
 import { PaperGrain, paperPalette, printInk, SERIF, Wall } from '../ui/Paper';
 import { Sticker } from '../ui/Sticker';
 import { TearPad } from '../ui/TearPad';
+import type { EventKind } from '../lib/ics';
+import { AddMenu } from './AddMenu';
 
 export interface NavProps {
   selected: Date;
   onSelect: (d: Date) => void;
   onOpenEvent: (e: EventItem) => void;
-  onAdd: (start?: Date) => void;
+  onAdd: (start?: Date, entry?: EventKind) => void;
   onToday: () => void;
   onCalendars: () => void;
 }
 
 export function MonthScreen(p: NavProps & { anchor: Date; onChangeMonth: (delta: number) => void; onOpenDay: () => void; onOpenYear: () => void }) {
   const t = useTheme();
+  const options = useOptions([{ icon: 'today-outline', label: tr('Day view'), onPress: p.onOpenDay }]);
+  const lastTap = useRef<{ d: Date; at: number } | null>(null);
+  const [addFor, setAddFor] = useState<Date | null>(null);
   const store = useStore();
   const L = useLayout();
   const insets = useSafeAreaInsets();
@@ -43,11 +50,13 @@ export function MonthScreen(p: NavProps & { anchor: Date; onChangeMonth: (delta:
         <BackCapsule title={String(p.anchor.getFullYear())} onPress={p.onOpenYear} />
         <GlassGroup
           items={[
-            { icon: 'list', label: tr('Day view'), onPress: p.onOpenDay },
+            options.item,
             { icon: 'add', label: tr('New event'), onPress: () => p.onAdd(), color: t.accent },
           ]}
         />
       </TopBar>
+      {options.menu}
+      <AddMenu date={addFor} onClose={() => setAddFor(null)} onPick={(k) => addFor && p.onAdd(addFor, k)} />
 
       <View style={{ flex: 1, flexDirection: L.split ? 'row' : 'column' }}>
         <View style={L.wide ? { flex: L.split ? 1 : 2.4, paddingBottom: L.split ? Math.max(insets.bottom, 12) + 58 : 0 } : undefined}>
@@ -65,7 +74,18 @@ export function MonthScreen(p: NavProps & { anchor: Date; onChangeMonth: (delta:
                 anchor={new Date(p.anchor.getFullYear(), p.anchor.getMonth() + o, 1)}
                 selected={p.selected}
                 wide={L.wide}
-                onPressDay={(d, isSel) => (isSel ? p.onOpenDay() : p.onSelect(d))}
+                onPressDay={(d, isSel) => {
+                  // a second tap on the chosen day, or a quick double tap, opens it
+                  const now = Date.now();
+                  const twice = lastTap.current && sameDay(lastTap.current.d, d) && now - lastTap.current.at < 450;
+                  lastTap.current = { d, at: now };
+                  if (isSel || twice) p.onOpenDay();
+                  else p.onSelect(d);
+                }}
+                onLongPressDay={(d) => {
+                  p.onSelect(d);
+                  setAddFor(d);
+                }}
               />
             )}
           />
@@ -95,7 +115,7 @@ export function MonthScreen(p: NavProps & { anchor: Date; onChangeMonth: (delta:
 /** Redraws only when its month, the selected day or the width class changes. */
 const MonthSheet = React.memo(MonthSheetBody, (a, b) => a.anchor.getTime() === b.anchor.getTime() && a.selected.getTime() === b.selected.getTime() && a.wide === b.wide);
 
-function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; selected: Date; wide: boolean; onPressDay: (d: Date, isSel: boolean) => void }) {
+function MonthSheetBody({ anchor, selected, wide, onPressDay, onLongPressDay }: { anchor: Date; selected: Date; wide: boolean; onPressDay: (d: Date, isSel: boolean) => void; onLongPressDay: (d: Date) => void }) {
   const t = useTheme();
   const store = useStore();
   const { settings: s, city, lang } = useSettings();
@@ -129,15 +149,13 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
   }, [store, y, m]);
 
   // Header extras follow the same settings as the daily page.
-  const tamilSpan = marks && s.tamilDate ? uniq(marks.map((k) => k.tamilMonth.ta)).join(' - ') : '';
+  const tamilSpan = marks && s.tamilDate ? uniq(marks.map((k) => tamilMonthName(k.tamilMonth))).join(' - ') : '';
   const hijriSpan = s.hijri
-    ? uniq([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => (lang === 'ar' ? HIJRI_MONTHS[h.month - 1].ar : tr(HIJRI_MONTHS[h.month - 1].en)))).join(' - ')
+    ? uniq([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => pname(HIJRI_MONTHS[h.month - 1]))).join(' - ')
     : '';
   const tamilYear = s.tamilDate ? tamilYearOn(y, m + 1, 15, city) : null;
   const monthName = MONTHS[m];
-  const showTamilWeek = s.tamilDate && lang !== 'ta';
-  const showArabicWeek = s.hijri && lang !== 'ar';
-  const notes = [tamilSpan, hijriSpan, tamilYear ? tamilYear.ta + ' வருடம்' : ''].filter(Boolean).join('  ·  ');
+  const notes = [tamilSpan, hijriSpan, tamilYear ? tr('{y} year', { y: pname(tamilYear) }) : ''].filter(Boolean).join('  ·  ');
 
   // Plain printed tiles: the paper shows through as thin gutters between them, each tile just a
   // whisper of ink darker. Days from other months are greyed a little more, as printers do.
@@ -175,8 +193,6 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
             <Text style={[styles.headText, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>
               {lang === 'en' ? w.toUpperCase() : w}
             </Text>
-            {showTamilWeek && <Text style={[styles.headSub, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{TAMIL_WEEKDAYS[i]}</Text>}
-            {showArabicWeek && <Text style={[styles.headSub, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{ARABIC_WEEKDAYS[i]}</Text>}
           </View>
         ))}
       </View>
@@ -197,12 +213,14 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
               const isSel = sameDay(d, selected) || (!!d2 && sameDay(d2, selected));
               const evs = byDay.get(n) ?? [];
               const hj = s.hijri ? hijri(y, m + 1, n, s.hijriAdjust) : null;
-              const note = hol[0] ? holidayName(hol[0], lang) : minor[0] ? (lang === 'ta' || s.tamilDate ? minor[0].ta : minor[0].en) : '';
+              const note = hol[0] ? pname(hol[0]) : minor[0] ? pname(minor[0]) : '';
               const hol2 = d2 ? hols[d2.getDate() - 1] : [];
               return (
                 <Pressable
                   key={c}
                   onPress={() => onPressDay(d, sameDay(d, selected))}
+                  onLongPress={() => onLongPressDay(d)}
+                  delayLongPress={420}
                   style={[styles.box, isSel && { borderColor: frame, borderWidth: 1.5 }]}
                   accessibilityLabel={`${fmtDayHeader(d)}${note ? ', ' + note : ''}, ${evs.length} events`}
                 >
@@ -221,7 +239,7 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; 
                     <View style={{ flex: 1 }}>
                       <View style={[styles.split, { backgroundColor: pal.faint }]} />
                       <View style={{ flex: 1, alignItems: 'flex-start', justifyContent: 'flex-start' }}>{dayFace(d, true)}</View>
-                      <Pressable onPress={() => onPressDay(d2, sameDay(d2, selected))} style={{ flex: 1, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
+                      <Pressable onPress={() => onPressDay(d2, sameDay(d2, selected))} onLongPress={() => onLongPressDay(d2)} delayLongPress={420} style={{ flex: 1, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
                         {dayFace(d2, true)}
                       </Pressable>
                       {hol2[0] && (
@@ -266,14 +284,14 @@ function CellEvent({ e }: { e: EventItem }) {
   if (e.allDay) {
     return (
       <View style={[styles.cellPill, { backgroundColor: e.color + (t.dark ? '55' : '33') }]}>
-        <Text style={[styles.cellText, { color: t.label }]} numberOfLines={1}>{e.title}</Text>
+        <Text style={[styles.cellText, { color: t.label }]} numberOfLines={1}>{shownTitle(e)}</Text>
       </View>
     );
   }
   return (
     <View style={styles.cellLine}>
       <View style={[styles.cellDot, { backgroundColor: e.color }]} />
-      <Text style={[styles.cellText, { color: t.label, flex: 1 }]} numberOfLines={1}>{e.title}</Text>
+      <Text style={[styles.cellText, { color: t.label, flex: 1 }]} numberOfLines={1}>{shownTitle(e)}</Text>
     </View>
   );
 }
@@ -297,7 +315,7 @@ export function EventRow({ e, day, onPress }: { e: EventItem; day: Date; onPress
     <Pressable onPress={onPress} style={({ pressed }) => [styles.row, pressed && { backgroundColor: t.fill }]}>
       <View style={[styles.bar, { backgroundColor: e.color }]} />
       <View style={{ flex: 1 }}>
-        <Text style={[styles.rowTitle, { color: t.label }]} numberOfLines={1}>{e.title}</Text>
+        <Text style={[styles.rowTitle, { color: t.label }]} numberOfLines={1}>{shownTitle(e)}</Text>
         {!!e.location && <Text style={[styles.rowSub, { color: t.secondary }]} numberOfLines={1}>{e.location}</Text>}
       </View>
       <View style={{ alignItems: 'flex-end' }}>
@@ -305,7 +323,7 @@ export function EventRow({ e, day, onPress }: { e: EventItem; day: Date; onPress
           <Text style={[styles.rowTime, { color: t.secondary }]}>{tr('all-day')}</Text>
         ) : (
           <>
-            <Text style={[styles.rowTime, { color: t.label }]}>{startsToday ? fmtTime(e.start) : 'cont.'}</Text>
+            <Text style={[styles.rowTime, { color: t.label }]}>{startsToday ? fmtTime(e.start) : tr('cont.')}</Text>
             <Text style={[styles.rowTime, { color: t.secondary }]}>{endsToday ? fmtTime(e.end) : '…'}</Text>
           </>
         )}

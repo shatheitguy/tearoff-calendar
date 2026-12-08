@@ -4,14 +4,17 @@
 // switched on in Settings.
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { cityName } from '../lib/cityNames';
+import { shownTitle } from '../lib/kinds';
+import { monthName, pname } from '../lib/pname';
 import { Animated, Easing, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme';
 import { inkBleed, PaperGrain, paperPalette, printInk, SERIF, Wall } from '../ui/Paper';
-import { TearPad } from '../ui/TearPad';
+import { TearPad, useNoTear } from '../ui/TearPad';
 import { Flourish, gold, isNewYear, NewYearDecor } from '../ui/NewYear';
 import { Sticker } from '../ui/Sticker';
-import { holidayName, holidaysOn } from '../lib/holidays';
+import { holidaysOn } from '../lib/holidays';
 import { EventItem, useStore } from '../store';
 import { useSettings, Settings } from '../settings';
 import { tr, getLang } from '../i18n';
@@ -19,12 +22,12 @@ import { addDays, fmtTime, MONTHS, sameDay, startOfDay, WEEKDAYS } from '../lib/
 import { panchang, fmtClock, moonPhase, Panchang, Span } from '../lib/panchang';
 import { sunEvent } from '../lib/astro';
 import { zonedToDate } from '../lib/ics';
-import { hijri, HIJRI_MONTHS, ARABIC_WEEKDAYS, arabicDigits } from '../lib/hijri';
+import { hijri, HIJRI_MONTHS, arabicDigits } from '../lib/hijri';
 import { autoMethod, DayPrayers, prayerTimes, PRAYERS } from '../lib/prayer';
 import { City } from '../lib/cities';
 import { GlassGroup } from '../ui/Glass';
 import { useLayout } from '../ui/layout';
-import { BackCapsule, BottomBar, TopBar } from './Chrome';
+import { BackCapsule, BottomBar, TopBar, useOptions } from './Chrome';
 import type { NavProps } from './MonthScreen';
 
 // Printed-pad inks. The sheet is always paper (dimmed a little in dark mode), so the inks don't change.
@@ -62,19 +65,30 @@ function pageData(date: Date, city: City, s: Settings): PageData {
   return out;
 }
 
+// Prayer times already worked out, so a page that mounts again (swiping, tearing,
+// sticking back) shows them in its first frame instead of flashing "…".
+const PRAYER_MEM = new Map<string, DayPrayers>();
+
 function usePrayers(date: Date, city: City, s: Settings): DayPrayers | null | 'loading' {
-  const [state, setState] = useState<{ key: string; v: DayPrayers | null | 'loading' }>({ key: '', v: 'loading' });
   const method = s.prayerMethod === 'auto' ? autoMethod(city.country) : s.prayerMethod;
   const key = `${date.toDateString()}|${city.id}|${method}|${s.asrSchool}`;
+  const [state, setState] = useState<{ key: string; v: DayPrayers | null | 'loading' }>(() => ({ key, v: PRAYER_MEM.get(key) ?? 'loading' }));
+  const known = PRAYER_MEM.get(key);
   useEffect(() => {
-    if (!s.prayer) return;
+    if (!s.prayer || PRAYER_MEM.has(key)) return;
     let alive = true;
-    setState({ key, v: 'loading' });
-    prayerTimes(city, method, s.asrSchool, date.getFullYear(), date.getMonth() + 1, date.getDate()).then((v) => alive && setState({ key, v }));
+    prayerTimes(city, method, s.asrSchool, date.getFullYear(), date.getMonth() + 1, date.getDate()).then((v) => {
+      if (v) {
+        if (PRAYER_MEM.size > 400) PRAYER_MEM.clear();
+        PRAYER_MEM.set(key, v);
+      }
+      if (alive) setState({ key, v });
+    });
     return () => {
       alive = false;
     };
   }, [key, s.prayer]);
+  if (known) return known;
   return state.key === key ? state.v : 'loading';
 }
 
@@ -90,6 +104,7 @@ function daysLeftInYear(day: Date) {
 
 export function DailyPageScreen(p: NavProps & { onBack: () => void; onTimeline: () => void }) {
   const t = useTheme();
+  const options = useOptions([]);
   const L = useLayout();
   const insets = useSafeAreaInsets();
   const day = startOfDay(p.selected);
@@ -105,10 +120,12 @@ export function DailyPageScreen(p: NavProps & { onBack: () => void; onTimeline: 
         <GlassGroup
           items={[
             { icon: 'time-outline', label: tr('Timeline'), onPress: p.onTimeline },
+            options.item,
             { icon: 'add', label: tr('New event'), onPress: () => p.onAdd(), color: t.accent },
           ]}
         />
       </TopBar>
+      {options.menu}
 
       <View style={{ flex: 1, alignItems: 'center', paddingBottom: Math.max(insets.bottom, 12) + 62 }}>
         <TearPad
@@ -140,6 +157,7 @@ const FIT = new Map<string, number>();
 const Page = React.memo(PageBody, (a, b) => a.date.getTime() === b.date.getTime() && a.height === b.height && a.width === b.width);
 
 function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: number; width: number; onOpenEvent: (e: EventItem) => void }) {
+  const noTear = useNoTear(); // swipes on the events list never tear the page
   const t = useTheme();
   const { settings: s, city } = useSettings();
   const store = useStore();
@@ -221,18 +239,14 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
             {ny && <Flourish color={numColor} />}
             {hol.filter((h) => !(ny && h.en === "New Year's Day")).map((h) => (
               <Text key={h.en} style={[styles.holiday, { color: h.major ? red : ink }]} numberOfLines={1} adjustsFontSizeToFit>
-                {`${h.emoji}  ${holidayName(h, getLang())}`}
+                {`${h.emoji}  ${pname(h)}`}
               </Text>
             ))}
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
-              {s.tamilDate && getLang() !== 'ta' && <Text style={[styles.sub, { color: ink }]}>{data.pan?.weekdayTa}</Text>}
-              {s.hijri && getLang() !== 'ar' && <Text style={[styles.sub, { color: ink }]}>{ARABIC_WEEKDAYS[date.getDay()]}</Text>}
-            </View>
             {isToday && <Text style={[styles.today, { color: red }]}>{tr('Today')}</Text>}
           </View>
           <View style={{ alignItems: 'center', width: 96 }}>
             <Moon date={data.sunrise ?? date} size={62} dark={dark} />
-            {data.pan && s.panchang && <Text style={[styles.tiny, { color: faint, marginTop: 6 }]} numberOfLines={2}>{data.pan.tithi[data.pan.tithi.length - 1].name.ta}</Text>}
+            {data.pan && s.panchang && <Text style={[styles.tiny, { color: faint, marginTop: 6 }]} numberOfLines={2}>{pname(data.pan.tithi[data.pan.tithi.length - 1].name)}</Text>}
           </View>
         </View>
 
@@ -243,21 +257,19 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
             {s.tamilDate && data.pan && (
               <View style={[cell, { flex: 1 }]}>
                 <Text style={lab}>{tr('Tamil calendar')}</Text>
-                <Text style={[styles.boxBig, { color: ink }]} numberOfLines={1} adjustsFontSizeToFit>{data.pan.tamilMonth.ta} {data.pan.tamilDay}</Text>
-                <Text style={[styles.boxSub, { color: faint }]}>
-                  {data.pan.tamilMonth.en} {data.pan.tamilDay} · {data.pan.tamilYear.ta} ({data.pan.tamilYear.en})
-                </Text>
+                <Text style={[styles.boxBig, { color: ink }]} numberOfLines={1} adjustsFontSizeToFit>{monthName(data.pan.tamilMonth)} {data.pan.tamilDay}</Text>
+                <Text style={[styles.boxSub, { color: faint }]}>{tr('{y} year', { y: pname(data.pan.tamilYear) })}</Text>
               </View>
             )}
             {s.hijri && data.hijri && (
               <View style={[cell, { flex: 1 }]}>
                 <Text style={lab}>{tr('Hijri calendar')}</Text>
-                <Text style={[styles.boxBig, { color: ink, writingDirection: 'rtl' }]} numberOfLines={1} adjustsFontSizeToFit>
-                  {arabicDigits(data.hijri.day)} {HIJRI_MONTHS[data.hijri.month - 1].ar} {arabicDigits(data.hijri.year)}
+                <Text style={[styles.boxBig, { color: ink }, getLang() === 'ar' && { writingDirection: 'rtl' }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {getLang() === 'ar'
+                    ? `${arabicDigits(data.hijri.day)} ${HIJRI_MONTHS[data.hijri.month - 1].ar} ${arabicDigits(data.hijri.year)}`
+                    : `${data.hijri.day} ${pname(HIJRI_MONTHS[data.hijri.month - 1])} ${data.hijri.year}`}
                 </Text>
-                <Text style={[styles.boxSub, { color: faint }]}>
-                  {data.hijri.day} {HIJRI_MONTHS[data.hijri.month - 1].en} {data.hijri.year} AH
-                </Text>
+                <Text style={[styles.boxSub, { color: faint }]}>{tr('AH')}</Text>
               </View>
             )}
           </View>
@@ -272,7 +284,7 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
                 {/* accent band, like the month sheet's weekday row */}
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: band, opacity: 1 }]} />
                 <Text style={[styles.bannerText, { color: bandText }]} numberOfLines={1}>
-                  {data.pan.observances.map((o) => `${o.ta} · ${o.en}`).join('   ')}
+                  {data.pan.observances.map(pname).join('  ·  ')}
                 </Text>
               </View>
             )}
@@ -298,11 +310,11 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
             <View style={[styles.spanRow, { borderTopColor: rule }]}>
               <Text style={[lab, { width: 92, fontSize: 9.5 }]} numberOfLines={1} adjustsFontSizeToFit>{tr('Chandrashtamam')}</Text>
               <Text style={[styles.spanText, { color: ink }]} numberOfLines={1}>
-                {data.pan.chandrashtamam.map((r) => `${r.ta} (${r.en})`).join(' → ')}
+                {data.pan.chandrashtamam.map(pname).join(' → ')}
               </Text>
             </View>
             <Text style={[styles.tiny, { color: faint, textAlign: 'center', paddingVertical: 3 }]}>
-              {data.pan.paksha.ta} · {data.pan.paksha.en} · Thirukanitha
+              {pname(data.pan.paksha)} · {tr('Thirukanitham')}
             </Text>
           </View>
         )}
@@ -323,7 +335,7 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
                 <View key={k} style={[cell, { flex: 1, alignItems: 'center', paddingHorizontal: 2 }]}>
                   <Text style={lab} numberOfLines={1}>{tr(k)}</Text>
                   <Text style={[styles.prayerVal, { color: ink }]} numberOfLines={1} adjustsFontSizeToFit>
-                    {fmtClock(prayers[k], tz).replace(/ (AM|PM)/, '')}
+                    {fmtClock(prayers[k], tz, true)}
                   </Text>
                 </View>
               ))
@@ -338,16 +350,16 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
           <Text style={[styles.sunText, { color: ink }]}>☾ {tr('Sunset')} {fmtClock(data.sunset, tz)}</Text>
         </View>
         <Text style={[styles.tiny, { color: faint, textAlign: 'center', marginTop: 4 }]}>
-          {tr('Day {n} of the year', { n: doy })} · {tr('{n} days left', { n: daysInYear - doy })} · {city.name}
+          {tr('Day {n} of the year', { n: doy })} · {tr('{n} days left', { n: daysInYear - doy })} · {cityName(city)}
         </Text>
 
         {/* your events */}
         {events.length > 0 && (
-          <View style={[styles.events, { borderColor: rule }]}>
+          <View {...noTear} style={[styles.events, { borderColor: rule }]}>
             {events.map((e) => (
               <Pressable key={e.key} onPress={() => onOpenEvent(e)} style={styles.eventRow}>
                 <View style={[styles.eventDot, { backgroundColor: e.color }]} />
-                <Text style={[styles.eventText, { color: ink }]} numberOfLines={1}>{e.title}</Text>
+                <Text style={[styles.eventText, { color: ink }]} numberOfLines={1}>{shownTitle(e)}</Text>
                 <Text style={[styles.tiny, { color: faint }]}>{e.allDay ? tr('all-day') : fmtTime(e.start)}</Text>
               </Pressable>
             ))}
@@ -364,10 +376,7 @@ function SpanRow({ label, spans, tz, ink, faint, rule }: { label: string; spans:
       <Text style={[styles.lab, { color: faint, width: 84 }]} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
       <View style={{ flex: 1 }}>
         <Text style={[styles.spanText, { color: ink }]} numberOfLines={2}>
-          {spans.map((sp) => `${sp.name.ta}${sp.end ? ` ${fmtClock(sp.end, tz)} வரை` : ''}`).join(' → ')}
-        </Text>
-        <Text style={[styles.tiny, { color: faint }]} numberOfLines={1}>
-          {spans.map((sp) => `${sp.name.en}${sp.end ? ` till ${fmtClock(sp.end, tz)}` : ''}`).join(' → ')}
+          {spans.map((sp) => (sp.end ? tr('{x} till {t}', { x: pname(sp.name), t: fmtClock(sp.end, tz) }) : pname(sp.name))).join(' → ')}
         </Text>
       </View>
     </View>

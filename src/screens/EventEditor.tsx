@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme, Theme } from '../theme';
-import { EventItem, useStore } from '../store';
+import { calName, accTitle, EventItem, useStore } from '../store';
 import { addDays, fmtDateMed, fmtTime, isoDate, isoTime, startOfDay } from '../lib/dates';
-import { Repeat } from '../lib/ics';
+import { EventKind, Repeat } from '../lib/ics';
 import { ALL_DAY_ALERTS, alarmLabel, TIMED_ALERTS } from '../lib/alerts';
 import { Group, Row, Sheet, SheetHeader } from '../ui/Sheet';
 import { tr } from '../i18n';
@@ -14,12 +14,19 @@ const REPEAT_LABEL: Record<Repeat, string> = {
   NONE: 'Never', DAILY: 'Every Day', WEEKLY: 'Every Week', MONTHLY: 'Every Month', YEARLY: 'Every Year', CUSTOM: 'Custom',
 };
 
+export const KINDS: { id: EventKind; icon: React.ComponentProps<typeof Ionicons>['name']; label: string; title: string; edit: string; placeholder: string }[] = [
+  { id: 'event', icon: 'calendar-outline', label: 'Event', title: 'New Event', edit: 'Edit Event', placeholder: 'Title' },
+  { id: 'reminder', icon: 'notifications-outline', label: 'Reminder', title: 'New Reminder', edit: 'Edit Reminder', placeholder: 'Remind me to…' },
+  { id: 'birthday', icon: 'gift-outline', label: 'Birthday', title: 'New Birthday', edit: 'Edit Birthday', placeholder: 'Name' },
+  { id: 'note', icon: 'document-text-outline', label: 'Note', title: 'New Note', edit: 'Edit Note', placeholder: 'Title' },
+];
+
 type Open = null | 'start-date' | 'start-time' | 'end-date' | 'end-time' | 'repeat' | 'alert' | 'calendar';
 
-export function EventEditor({ visible, existing, defaultStart, onClose }: { visible: boolean; existing?: EventItem; defaultStart?: Date; onClose: () => void }) {
+export function EventEditor({ visible, existing, defaultStart, defaultKind, onClose }: { visible: boolean; existing?: EventItem; defaultStart?: Date; defaultKind?: EventKind; onClose: () => void }) {
   return (
     <Sheet visible={visible} onClose={onClose}>
-      {visible && <EditorBody existing={existing} defaultStart={defaultStart} onClose={onClose} />}
+      {visible && <EditorBody existing={existing} defaultStart={defaultStart} defaultKind={defaultKind} onClose={onClose} />}
     </Sheet>
   );
 }
@@ -33,7 +40,7 @@ function initialStart(d?: Date) {
   return s;
 }
 
-function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem; defaultStart?: Date; onClose: () => void }) {
+function EditorBody({ existing, defaultStart, defaultKind, onClose }: { existing?: EventItem; defaultStart?: Date; defaultKind?: EventKind; onClose: () => void }) {
   const t = useTheme();
   const store = useStore();
   const isEdit = !!existing;
@@ -64,12 +71,38 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
   const alertText = alertTouched || !existing?.alarms.length
     ? tr((allDay ? ALL_DAY_ALERTS : TIMED_ALERTS).find((o) => o.value === alert)?.label ?? 'None')
     : alarmLabel(existing.alarms[0], allDay) + (existing.alarms.length > 1 ? ` +${existing.alarms.length - 1}` : '');
+  const [kind, setKind] = useState<EventKind>(existing?.kind ?? 'event');
+  const changeKind = (k: EventKind) => {
+    if (k === kind) return;
+    setKind(k);
+    setOpen(null);
+    if (k === 'birthday') {
+      setAllDay(true);
+      setRepeat('YEARLY');
+      setAlert(-540);
+    } else if (k === 'note') {
+      setAllDay(true);
+      setRepeat('NONE');
+      setAlert(null);
+    } else if (k === 'reminder') {
+      setAllDay(false);
+      setAlert(0);
+    } else if (kind === 'birthday') {
+      setRepeat('NONE');
+    }
+  };
+  useEffect(() => {
+    if (!existing && defaultKind) changeKind(defaultKind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const isEvent = kind === 'event';
+  const meta = KINDS.find((k) => k.id === kind)!;
   const [open, setOpen] = useState<Open>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const cal = store.calendars.find((c) => c.id === calendarId) ?? store.calendars[0];
-  const invalid = allDay ? startOfDay(end) < startOfDay(start) : end < start;
+  const invalid = kind === 'event' && (allDay ? startOfDay(end) < startOfDay(start) : end < start);
 
   const changeStart = (d: Date) => {
     const dur = end.getTime() - start.getTime();
@@ -82,7 +115,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
     setError('');
     try {
       let s = allDay ? startOfDay(start) : start;
-      let e = allDay ? addDays(startOfDay(end), 1) : end;
+      let e = allDay ? addDays(startOfDay(isEvent ? end : start), 1) : isEvent ? end : start;
       if (existing?.recurring) {
         // We are looking at one instance, but edits apply to the series: move the
         // series' first event by however much this instance was moved.
@@ -99,8 +132,9 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
       }
       await store.saveEvent(
         {
-          title: title.trim(), location: location.trim(), notes: notes.trim(), url: url.trim(),
-          start: s, end: e, allDay, repeat, rruleRaw: existing?.rruleRaw,
+          title: title.trim(), notes: notes.trim(), url: url.trim(),
+          start: s, end: e, allDay, repeat: kind === 'birthday' ? 'YEARLY' : repeat, rruleRaw: existing?.rruleRaw, kind,
+          location: isEvent ? location.trim() : '',
           alert: alertTouched ? alert : undefined,
         },
         cal.id,
@@ -120,7 +154,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
   return (
     <>
       <SheetHeader
-        title={tr(isEdit ? 'Edit Event' : 'New Event')}
+        title={tr(isEdit ? meta.edit : meta.title)}
         onCancel={onClose}
         onDone={save}
         doneDisabled={saving || invalid}
@@ -133,26 +167,46 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
             <Text style={{ color: t.accent, flex: 1, fontSize: 15 }}>{error}</Text>
           </View>
         )}
+        <View style={[styles.kinds, { backgroundColor: t.fill }]}>
+          {KINDS.map((k) => {
+            const on = k.id === kind;
+            return (
+              <Pressable key={k.id} onPress={() => changeKind(k.id)} style={[styles.kind, on && { backgroundColor: t.card }]} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                <Ionicons name={k.icon} size={17} color={on ? t.accent : t.secondary} />
+                <Text style={{ color: on ? t.label : t.secondary, fontSize: 14, fontWeight: on ? '600' : '500' }} numberOfLines={1}>{tr(k.label)}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <Group>
-          <Input t={t} value={title} onChangeText={setTitle} placeholder={tr('Title')} autoFocus={!isEdit} big />
-          <Input t={t} value={location} onChangeText={setLocation} placeholder={tr('Location or Video Call')} />
+          <Input t={t} value={title} onChangeText={setTitle} placeholder={tr(meta.placeholder)} autoFocus={!isEdit} big />
+          {isEvent && <Input t={t} value={location} onChangeText={setLocation} placeholder={tr('Location or Video Call')} />}
         </Group>
 
-        <Group footer={existing?.recurring ? tr('This is a repeating event. Changes apply to every event in the series.') : undefined}>
-          <Row label={tr('All-day')} right={<Switch value={allDay} onValueChange={toggleAllDay} trackColor={{ true: t.accent, false: t.fill }} thumbColor="#FFFFFF" />} />
-          <DateRow t={t} label={tr('Starts')} value={start} allDay={allDay} which="start" open={open} toggle={toggle} onChange={changeStart} />
-          <DateRow t={t} label={tr('Ends')} value={end} allDay={allDay} which="end" open={open} toggle={toggle} onChange={setEnd} invalid={invalid} />
+        <Group
+          footer={
+            kind === 'birthday'
+              ? tr('Repeats every year. Pick the birth date; the year is used to show the age.')
+              : existing?.recurring ? tr('This is a repeating event. Changes apply to every event in the series.') : undefined
+          }
+        >
+          {(isEvent || kind === 'reminder') && (
+            <Row label={tr('All-day')} right={<Switch value={allDay} onValueChange={toggleAllDay} trackColor={{ true: t.accent, false: t.fill }} thumbColor="#FFFFFF" />} />
+          )}
+          <DateRow t={t} label={tr(isEvent ? 'Starts' : kind === 'birthday' ? 'Date of Birth' : kind === 'reminder' ? 'Remind Me' : 'Date')} value={start} allDay={allDay} which="start" open={open} toggle={toggle} onChange={changeStart} />
+          {isEvent && <DateRow t={t} label={tr('Ends')} value={end} allDay={allDay} which="end" open={open} toggle={toggle} onChange={setEnd} invalid={invalid} />}
         </Group>
 
-        <Group>
+        {kind !== 'birthday' && kind !== 'note' && <Group>
           <Row label={tr('Repeat')} value={tr(REPEAT_LABEL[repeat])} onPress={() => toggle('repeat')} right={<Chevron t={t} open={open === 'repeat'} />} />
           {open === 'repeat' &&
             repeatOptions.map((r) => (
               <Row key={r} label={tr(REPEAT_LABEL[r])} onPress={() => { setRepeat(r); setOpen(null); }} right={repeat === r ? <Ionicons name="checkmark" size={20} color={t.accent} /> : undefined} />
             ))}
-        </Group>
+        </Group>}
 
-        <Group>
+        {kind !== 'note' && <Group>
           <Row label={tr('Alert')} value={alertText} onPress={() => toggle('alert')} right={<Chevron t={t} open={open === 'alert'} />} />
           {open === 'alert' &&
             (allDay ? ALL_DAY_ALERTS : TIMED_ALERTS).map((o) => (
@@ -163,7 +217,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
                 right={alertTouched && alert === o.value ? <Ionicons name="checkmark" size={20} color={t.accent} /> : undefined}
               />
             ))}
-        </Group>
+        </Group>}
 
         <Group>
           <Row
@@ -172,13 +226,13 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
             right={
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <View style={[styles.calDot, { backgroundColor: cal.color }]} />
-                <Text style={{ color: t.secondary, fontSize: 17 }} numberOfLines={1}>{cal.name}</Text>
+                <Text style={{ color: t.secondary, fontSize: 17 }} numberOfLines={1}>{calName(cal)}</Text>
                 <Chevron t={t} open={open === 'calendar'} />
               </View>
             }
           />
           {open === 'calendar' &&
-            store.calendars.map((c) => {
+            store.calendars.filter((c) => !c.feed).map((c) => {
               const acc = store.accounts.find((a) => a.id === c.accountId);
               return (
                 <Row
@@ -188,8 +242,8 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
                   right={calendarId === c.id ? <Ionicons name="checkmark" size={20} color={t.accent} /> : undefined}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: t.label, fontSize: 17 }}>{c.name}</Text>
-                    <Text style={{ color: t.secondary, fontSize: 13 }}>{acc?.kind === 'icloud' ? 'iCloud' : acc?.title}</Text>
+                    <Text style={{ color: t.label, fontSize: 17 }}>{calName(c)}</Text>
+                    <Text style={{ color: t.secondary, fontSize: 13 }}>{acc?.kind === 'icloud' ? 'iCloud' : acc ? accTitle(acc) : ''}</Text>
                   </View>
                 </Row>
               );
@@ -197,7 +251,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
         </Group>
 
         <Group>
-          <Input t={t} value={url} onChangeText={setUrl} placeholder={tr('URL')} autoCapitalize="none" keyboardType="url" />
+          {isEvent && <Input t={t} value={url} onChangeText={setUrl} placeholder={tr('URL')} autoCapitalize="none" keyboardType="url" />}
           <Input t={t} value={notes} onChangeText={setNotes} placeholder={tr('Notes')} multiline />
         </Group>
       </ScrollView>
@@ -303,6 +357,8 @@ function DateRow({
 const styles = StyleSheet.create({
   input: { paddingHorizontal: 18, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) },
   pill: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 6 },
+  kinds: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 18, borderRadius: 12, padding: 3, gap: 3 },
+  kind: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 8, borderRadius: 9 },
   calDot: { width: 12, height: 12, borderRadius: 6 },
   error: { marginHorizontal: 16, marginBottom: 14, borderRadius: 18, padding: 12, flexDirection: 'row', gap: 8, alignItems: 'center' },
 });

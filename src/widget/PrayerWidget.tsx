@@ -4,6 +4,7 @@
 // the month has been fetched.
 
 import React from 'react';
+import { cityName } from '../lib/cityNames';
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 import type { WidgetInfo } from 'react-native-android-widget';
 import { loadSettings } from '../settings';
@@ -11,6 +12,7 @@ import { cityById, defaultCityId, City } from '../lib/cities';
 import { autoMethod, DayPrayers, PRAYERS, prayerTimes } from '../lib/prayer';
 import { fmtClock } from '../lib/panchang';
 import { hijri, HIJRI_MONTHS } from '../lib/hijri';
+import { pname } from '../lib/pname';
 import { setLang, systemLang, tr } from '../i18n';
 import { DAY_MS } from '../lib/dates';
 
@@ -51,7 +53,7 @@ export async function loadPrayerWidgetData(): Promise<PrayerWidgetData> {
     }
   }
   const h = hijri(y, m, d, s.hijriAdjust);
-  const hijriText = `${h.day} ${tr(HIJRI_MONTHS[h.month - 1].en)} ${h.year}`;
+  const hijriText = `${h.day} ${pname(HIJRI_MONTHS[h.month - 1])} ${h.year}`;
   return { city, today, next, hijriText };
 }
 
@@ -71,7 +73,7 @@ export function PrayerWidget({ data, info, dark }: { data: PrayerWidgetData; inf
       <FlexWidget style={{ flex: 1, width: 'match_parent', paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10, flexDirection: 'column' }}>
         <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <TextWidget text={tr('Prayer times').toUpperCase()} style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.12, color: c.red, fontFamily: 'serif' }} />
-          <TextWidget text={tr(city.name)} style={{ fontSize: 11, fontWeight: '600', color: c.faint }} maxLines={1} truncate="END" />
+          <TextWidget text={cityName(city)} style={{ fontSize: 11, fontWeight: '600', color: c.faint }} maxLines={1} truncate="END" />
         </FlexWidget>
 
         {!today ? (

@@ -1,8 +1,9 @@
-// UI language. English text is the key; Tamil and Arabic translations fall back to it.
+// UI language. English text is the key; Tamil, Arabic, Hindi and Malayalam translations fall back to it.
 // The current language is module state (set by the settings provider) so plain helpers
 // such as date formatters can use it; screens re-render through the settings context.
 
-export type Lang = 'en' | 'ta' | 'ar';
+export type Lang = 'en' | 'ta' | 'ar' | 'hi' | 'ml';
+export const LANGS: Lang[] = ['en', 'ta', 'ar', 'hi', 'ml'];
 let current: Lang = 'en';
 export const setLang = (l: Lang) => {
   current = l;
@@ -17,10 +18,14 @@ export function systemLang(): Lang {
   } catch {}
   if (/^ta\b/i.test(loc)) return 'ta';
   if (/^ar\b/i.test(loc)) return 'ar';
+  if (/^hi\b/i.test(loc)) return 'hi';
+  if (/^ml\b/i.test(loc)) return 'ml';
   return 'en';
 }
 
 type Dict = Record<string, string>;
+import { hi } from './i18n.hi';
+import { ml } from './i18n.ml';
 
 const ta: Dict = {
   Today: 'இன்று', Tomorrow: 'நாளை', Calendars: 'நாள்காட்டிகள்', Settings: 'அமைப்புகள்', Done: 'முடிந்தது', Cancel: 'ரத்து', Close: 'மூடு',
@@ -51,7 +56,7 @@ const ta: Dict = {
   'Tamil calendar': 'தமிழ் நாள்காட்டி', 'Tamil panchangam': 'தமிழ் பஞ்சாங்கம்', 'Hijri calendar': 'ஹிஜ்ரி நாள்காட்டி', 'Prayer times': 'தொழுகை நேரங்கள்',
   Tithi: 'திதி', Nakshatra: 'நட்சத்திரம்', Yogam: 'யோகம்', Karanam: 'கரணம்', 'Rahu kalam': 'ராகு காலம்', Yamagandam: 'எமகண்டம்', Kuligai: 'குளிகை',
   Chandrashtamam: 'சந்திராஷ்டமம்', until: 'வரை', 'then': 'பின்', 'Your events': 'உங்கள் நிகழ்வுகள்', 'Pull the page down to tear it off': 'அடுத்த நாளுக்கு பக்கத்தைக் கீழே இழுத்துக் கிழிக்கவும்', 'Happy New Year': 'புத்தாண்டு நல்வாழ்த்துகள்',
-  Theme: 'தீம்', Light: 'வெளிர்', Dark: 'இருள்', About: 'பற்றி', Version: 'பதிப்பு', 'Check for updates': 'புதுப்பிப்புகளைச் சரிபார்', 'Checking…': 'சரிபார்க்கிறது…',
+  Options: 'விருப்பங்கள்', 'Start view': 'தொடக்கக் காட்சி', Month: 'மாதம்', 'The app also remembers the view you used last.': 'கடைசியாகப் பயன்படுத்திய காட்சியையும் செயலி நினைவில் வைக்கும்.', Theme: 'தீம்', Light: 'வெளிர்', Dark: 'இருள்', About: 'பற்றி', Version: 'பதிப்பு', 'Check for updates': 'புதுப்பிப்புகளைச் சரிபார்', 'Checking…': 'சரிபார்க்கிறது…',
   'Update available': 'புதுப்பிப்பு உள்ளது', 'Version {v} is ready to download.': 'பதிப்பு {v} பதிவிறக்கத் தயார்.', 'You have {v}.': 'உங்களிடம் {v} உள்ளது.',
   Later: 'பிறகு', Download: 'பதிவிறக்கு', "You're up to date": 'சமீபத்திய பதிப்பு உள்ளது', 'Version {v} is the latest.': 'பதிப்பு {v} தான் சமீபத்தியது.',
   'Could not check for updates. Check your internet connection.': 'புதுப்பிப்புகளைச் சரிபார்க்க முடியவில்லை. இணைய இணைப்பைச் சரிபார்க்கவும்.',
@@ -80,6 +85,62 @@ const ta: Dict = {
   "Open account.apple.com": "account.apple.com-ஐத் திற",
   "Browsers block direct connections to iCloud. Sign in from the iOS or Android app.": "உலாவிகள் iCloud இணைப்பைத் தடுக்கின்றன. iOS அல்லது Android செயலியில் உள்நுழையவும்.",
   "Your password is stored only on this device, in its secure storage, and sent only to Apple.": "உங்கள் கடவுச்சொல் இந்தச் சாதனத்தின் பாதுகாப்பான சேமிப்பில் மட்டுமே இருக்கும்; Apple-க்கு மட்டுமே அனுப்பப்படும்.",
+  "Added {n} events.": "{n} நிகழ்வுகள் சேர்க்கப்பட்டன.",
+  "Birthday": "பிறந்தநாள்",
+  "Calendar Link": "நாள்காட்டி இணைப்பு",
+  "Event": "நிகழ்வு",
+  "Events in a subscribed calendar can only be changed at their source.": "சந்தா நாள்காட்டியின் நிகழ்வுகளை அவற்றின் மூலத்தில் மட்டுமே மாற்ற முடியும்.",
+  "Export Calendar": "நாள்காட்டியை ஏற்றுமதி செய்",
+  "Exported {n} events.": "{n} நிகழ்வுகள் ஏற்றுமதி செய்யப்பட்டன.",
+  "Import & Export": "இறக்குமதி & ஏற்றுமதி",
+  "Import Calendar File": "நாள்காட்டி கோப்பை இறக்குமதி செய்",
+  "Import a calendar file (.ics) from Google, Outlook, Apple or any app, or subscribe to a calendar link. Export saves your own events as one .ics file.": "Google, Outlook, Apple அல்லது எந்தச் செயலியிலிருந்தும் நாள்காட்டி கோப்பை (.ics) இறக்குமதி செய்யலாம், அல்லது நாள்காட்டி இணைப்புக்குச் சந்தா செய்யலாம். ஏற்றுமதி உங்கள் நிகழ்வுகளை ஒரே .ics கோப்பாகச் சேமிக்கும்.",
+  "Note": "குறிப்பு",
+  "Paste a public calendar link (https:// or webcal://), for example a holiday calendar or the iCal address from Google Calendar. It refreshes when the app syncs.": "பொது நாள்காட்டி இணைப்பை (https:// அல்லது webcal://) ஒட்டவும், எ.கா. விடுமுறை நாள்காட்டி அல்லது Google Calendar-இன் iCal முகவரி. செயலி ஒத்திசைக்கும்போது இது புதுப்பிக்கப்படும்.",
+  "Reminder": "நினைவூட்டல்",
+  "Repeats every year. Pick the birth date; the year is used to show the age.": "ஆண்டுதோறும் வரும். பிறந்த தேதியைத் தேர்ந்தெடுக்கவும்; வயதைக் காட்ட ஆண்டு பயன்படும்.",
+  "Subscribe to Calendar Link": "நாள்காட்டி இணைப்புக்குச் சந்தா செய்",
+  "Subscribed": "சந்தா",
+  "There are no events to export.": "ஏற்றுமதி செய்ய நிகழ்வுகள் இல்லை.",
+  "Remove Imported Calendars": "இறக்குமதி செய்த நாள்காட்டிகளை நீக்கு",
+  "New Reminder": "புதிய நினைவூட்டல்",
+  "Edit Reminder": "நினைவூட்டலைத் திருத்து",
+  "New Birthday": "புதிய பிறந்தநாள்",
+  "Edit Birthday": "பிறந்தநாளைத் திருத்து",
+  "New Note": "புதிய குறிப்பு",
+  "Edit Note": "குறிப்பைத் திருத்து",
+  "Remind me to…": "எனக்கு நினைவூட்டு…",
+  "Name": "பெயர்",
+  "Date of Birth": "பிறந்த தேதி",
+  "Remind Me": "நினைவூட்டும் நேரம்",
+  "Date": "தேதி",
+  "On My Phone": "என் சாதனத்தில்",
+  "cont.": "தொடர்",
+  "{x} till {t}": "{x} {t} வரை",
+  "{y} year": "{y} வருடம்",
+  "AH": "ஹி",
+  "Thirukanitham": "திருக்கணிதம்",
+  "This link is not a calendar.": "இந்த இணைப்பு நாள்காட்டி அல்ல.",
+  "No events found in this calendar.": "இந்த நாள்காட்டியில் நிகழ்வுகள் இல்லை.",
+  "Enter a calendar link that starts with https:// or webcal://": "https:// அல்லது webcal:// என்று தொடங்கும் நாள்காட்டி இணைப்பை உள்ளிடவும்",
+  "Hindi": "இந்தி",
+  "Malayalam": "மலையாளம்",
+  "Arabic": "அரபு",
+  "Last used": "கடைசியாகப் பயன்படுத்தியது",
+  "Last used opens the view you had open when you left the app.": "\"கடைசியாகப் பயன்படுத்தியது\" செயலியை விட்டு வெளியேறும்போது திறந்திருந்த காட்சியைத் திறக்கும்.",
+  "Dubai (UAE)": "துபாய் (அமீரகம்)",
+  "University of Islamic Sciences, Karachi": "இஸ்லாமிய அறிவியல் பல்கலைக்கழகம், கராச்சி",
+  "Umm Al-Qura, Makkah": "உம்முல் குரா, மக்கா",
+  "Gulf Region": "வளைகுடா பகுதி",
+  "Kuwait": "குவைத்",
+  "Qatar": "கத்தார்",
+  "Muslim World League": "முஸ்லிம் உலக லீக்",
+  "ISNA (North America)": "இஸ்னா (வட அமெரிக்கா)",
+  "Egyptian General Authority of Survey": "எகிப்திய பொது அளவை ஆணையம்",
+  "MUIS (Singapore)": "முயிஸ் (சிங்கப்பூர்)",
+  "JAKIM (Malaysia)": "ஜாகிம் (மலேசியா)",
+  "UOIF (France)": "யுஓஐஎஃப் (பிரான்ஸ்)",
+  "Moonsighting Committee": "பிறை பார்க்கும் குழு",
 };
 
 const ar: Dict = {
@@ -110,7 +171,7 @@ const ar: Dict = {
   'Tamil calendar': 'التقويم التاميلي', 'Tamil panchangam': 'البانشانغام التاميلي', 'Hijri calendar': 'التقويم الهجري', 'Prayer times': 'مواقيت الصلاة',
   Tithi: 'تيثي', Nakshatra: 'ناكشاترا', Yogam: 'يوغا', Karanam: 'كارانا', 'Rahu kalam': 'راهو كالام', Yamagandam: 'ياماغاندام', Kuligai: 'كوليغاي',
   Chandrashtamam: 'تشاندراشتامام', until: 'حتى', then: 'ثم', 'Your events': 'أحداثك', 'Pull the page down to tear it off': 'اسحب الصفحة لأسفل لتمزيقها', 'Happy New Year': 'سنة جديدة سعيدة',
-  Theme: 'المظهر', Light: 'فاتح', Dark: 'داكن', About: 'حول', Version: 'الإصدار', 'Check for updates': 'البحث عن تحديثات', 'Checking…': 'جارٍ البحث…',
+  Options: 'خيارات', 'Start view': 'العرض عند الفتح', Month: 'الشهر', 'The app also remembers the view you used last.': 'يتذكر التطبيق أيضًا آخر عرض استخدمته.', Theme: 'المظهر', Light: 'فاتح', Dark: 'داكن', About: 'حول', Version: 'الإصدار', 'Check for updates': 'البحث عن تحديثات', 'Checking…': 'جارٍ البحث…',
   'Update available': 'يتوفر تحديث', 'Version {v} is ready to download.': 'الإصدار {v} جاهز للتنزيل.', 'You have {v}.': 'لديك {v}.',
   Later: 'لاحقًا', Download: 'تنزيل', "You're up to date": 'لديك أحدث إصدار', 'Version {v} is the latest.': 'الإصدار {v} هو الأحدث.',
   'Could not check for updates. Check your internet connection.': 'تعذر البحث عن تحديثات. تحقق من اتصالك بالإنترنت.',
@@ -138,9 +199,65 @@ const ar: Dict = {
   "Open account.apple.com": "فتح account.apple.com",
   "Browsers block direct connections to iCloud. Sign in from the iOS or Android app.": "تمنع المتصفحات الاتصال المباشر بـ iCloud. سجّل الدخول من تطبيق iOS أو Android.",
   "Your password is stored only on this device, in its secure storage, and sent only to Apple.": "تُحفظ كلمة السر على هذا الجهاز فقط في التخزين الآمن، وتُرسل إلى Apple فقط.",
+  "Added {n} events.": "تمت إضافة {n} حدثًا.",
+  "Birthday": "عيد ميلاد",
+  "Calendar Link": "رابط التقويم",
+  "Event": "حدث",
+  "Events in a subscribed calendar can only be changed at their source.": "لا يمكن تغيير أحداث التقويم المشترك به إلا من مصدرها.",
+  "Export Calendar": "تصدير التقويم",
+  "Exported {n} events.": "تم تصدير {n} حدثًا.",
+  "Import & Export": "الاستيراد والتصدير",
+  "Import Calendar File": "استيراد ملف تقويم",
+  "Import a calendar file (.ics) from Google, Outlook, Apple or any app, or subscribe to a calendar link. Export saves your own events as one .ics file.": "استورد ملف تقويم (.ics) من Google أو Outlook أو Apple أو أي تطبيق، أو اشترك في رابط تقويم. يحفظ التصدير أحداثك في ملف .ics واحد.",
+  "Note": "ملاحظة",
+  "Paste a public calendar link (https:// or webcal://), for example a holiday calendar or the iCal address from Google Calendar. It refreshes when the app syncs.": "الصق رابط تقويم عام (https:// أو webcal://)، مثل تقويم العطلات أو عنوان iCal من تقويم Google. يتم تحديثه عند مزامنة التطبيق.",
+  "Reminder": "تذكير",
+  "Repeats every year. Pick the birth date; the year is used to show the age.": "يتكرر كل سنة. اختر تاريخ الميلاد؛ تُستخدم السنة لإظهار العمر.",
+  "Subscribe to Calendar Link": "الاشتراك في رابط تقويم",
+  "Subscribed": "مشترك",
+  "There are no events to export.": "لا توجد أحداث للتصدير.",
+  "Remove Imported Calendars": "إزالة التقويمات المستوردة",
+  "New Reminder": "تذكير جديد",
+  "Edit Reminder": "تعديل التذكير",
+  "New Birthday": "عيد ميلاد جديد",
+  "Edit Birthday": "تعديل عيد الميلاد",
+  "New Note": "ملاحظة جديدة",
+  "Edit Note": "تعديل الملاحظة",
+  "Remind me to…": "ذكّرني بـ…",
+  "Name": "الاسم",
+  "Date of Birth": "تاريخ الميلاد",
+  "Remind Me": "وقت التذكير",
+  "Date": "التاريخ",
+  "On My Phone": "على جهازي",
+  "cont.": "متابعة",
+  "{x} till {t}": "{x} حتى {t}",
+  "{y} year": "سنة {y}",
+  "AH": "هـ",
+  "Thirukanitham": "تيروكانيتام",
+  "This link is not a calendar.": "هذا الرابط ليس تقويمًا.",
+  "No events found in this calendar.": "لا توجد أحداث في هذا التقويم.",
+  "Enter a calendar link that starts with https:// or webcal://": "أدخل رابط تقويم يبدأ بـ https:// أو webcal://",
+  "Hindi": "الهندية",
+  "Malayalam": "المالايالامية",
+  "Arabic": "العربية",
+  "Last used": "آخر عرض مستخدم",
+  "Last used opens the view you had open when you left the app.": "\"آخر عرض مستخدم\" يفتح العرض الذي كان مفتوحًا عند مغادرة التطبيق.",
+  "Dubai (UAE)": "دبي (الإمارات)",
+  "University of Islamic Sciences, Karachi": "جامعة العلوم الإسلامية، كراتشي",
+  "Umm Al-Qura, Makkah": "أم القرى، مكة المكرمة",
+  "Gulf Region": "منطقة الخليج",
+  "Kuwait": "الكويت",
+  "Qatar": "قطر",
+  "Muslim World League": "رابطة العالم الإسلامي",
+  "ISNA (North America)": "الجمعية الإسلامية لأمريكا الشمالية",
+  "Egyptian General Authority of Survey": "الهيئة المصرية العامة للمساحة",
+  "MUIS (Singapore)": "مجلس الشؤون الإسلامية (سنغافورة)",
+  "JAKIM (Malaysia)": "جاكيم (ماليزيا)",
+  "UOIF (France)": "اتحاد المنظمات الإسلامية (فرنسا)",
+  "Moonsighting Committee": "لجنة رؤية الهلال",
 };
 
-const DICTS: Record<Lang, Dict> = { en: {}, ta, ar };
+const DICTS: Record<Lang, Dict> = { en: {}, ta, ar, hi, ml };
 
 /** Translate English UI text; `{name}` placeholders are filled from vars. */
 export function tr(en: string, vars?: Record<string, string | number>): string {
@@ -160,13 +277,25 @@ export const LOCALE = {
     months: ['ஜனவரி', 'பிப்ரவரி', 'மார்ச்', 'ஏப்ரல்', 'மே', 'ஜூன்', 'ஜூலை', 'ஆகஸ்ட்', 'செப்டம்பர்', 'அக்டோபர்', 'நவம்பர்', 'டிசம்பர்'],
     weekdays: ['ஞாயிறு', 'திங்கள்', 'செவ்வாய்', 'புதன்', 'வியாழன்', 'வெள்ளி', 'சனி'],
     letters: ['ஞா', 'தி', 'செ', 'பு', 'வி', 'வெ', 'ச'],
-    am: 'AM', pm: 'PM',
+    am: 'மு.ப', pm: 'பி.ப',
   },
   ar: {
     months: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
     weekdays: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'],
     letters: ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'],
     am: 'ص', pm: 'م',
+  },
+  hi: {
+    months: ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्तूबर', 'नवंबर', 'दिसंबर'],
+    weekdays: ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'],
+    letters: ['र', 'सो', 'मं', 'बु', 'गु', 'शु', 'श'],
+    am: 'पूर्वाह्न', pm: 'अपराह्न',
+  },
+  ml: {
+    months: ['ജനുവരി', 'ഫെബ്രുവരി', 'മാർച്ച്', 'ഏപ്രിൽ', 'മേയ്', 'ജൂൺ', 'ജൂലൈ', 'ഓഗസ്റ്റ്', 'സെപ്റ്റംബർ', 'ഒക്ടോബർ', 'നവംബർ', 'ഡിസംബർ'],
+    weekdays: ['ഞായർ', 'തിങ്കൾ', 'ചൊവ്വ', 'ബുധൻ', 'വ്യാഴം', 'വെള്ളി', 'ശനി'],
+    letters: ['ഞാ', 'തി', 'ചൊ', 'ബു', 'വ്യാ', 'വെ', 'ശ'],
+    am: 'എ.എം', pm: 'പി.എം',
   },
 };
 export const loc = () => LOCALE[current];

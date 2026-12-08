@@ -16,6 +16,17 @@ export interface RRule {
   byMonth?: number[];
 }
 
+/** What an entry is. Stored as a CATEGORIES value so other calendar apps can show it too. */
+export type EventKind = 'event' | 'reminder' | 'birthday' | 'note';
+const KIND_CATEGORY: Record<Exclude<EventKind, 'event'>, string> = { reminder: 'Reminder', birthday: 'Birthday', note: 'Note' };
+export function kindOf(categories: string[]): EventKind {
+  const c = categories.map((x) => x.trim().toLowerCase());
+  if (c.some((x) => x === 'birthday' || x === 'birthdays' || x === 'anniversary')) return 'birthday';
+  if (c.some((x) => x === 'reminder' || x === 'reminders' || x === 'task')) return 'reminder';
+  if (c.some((x) => x === 'note' || x === 'notes')) return 'note';
+  return 'event';
+}
+
 export interface VEvent {
   uid: string;
   summary: string;
@@ -31,6 +42,7 @@ export interface VEvent {
   recurrenceId?: number;
   status?: string;
   alarms: Alarm[];
+  kind: EventKind;
 }
 
 /**
@@ -55,6 +67,8 @@ export interface EventDraft {
   rruleRaw?: string; // kept when repeat === 'CUSTOM'
   /** undefined = keep the event's existing alerts; null = no alert; number = minutes before start. */
   alert?: number | null;
+  /** undefined = keep the event's categories. */
+  kind?: EventKind;
 }
 
 interface Prop {
@@ -215,6 +229,7 @@ function buildEvent(props: Prop[]): VEvent | null {
     recurrenceId: rid ? parseDate(rid.value, rid.params)?.date.getTime() : undefined,
     status: get('STATUS')?.value?.toUpperCase(),
     alarms: [],
+    kind: kindOf(props.filter((x) => x.name === 'CATEGORIES').flatMap((x) => x.value.split(',')).map(unescapeText)),
   };
 }
 
@@ -397,6 +412,7 @@ function draftLines(d: EventDraft, sequence: number): string[] {
   if (d.location) lines.push(`LOCATION:${escapeText(d.location)}`);
   if (d.notes) lines.push(`DESCRIPTION:${escapeText(d.notes)}`);
   if (d.url) lines.push(`URL:${d.url}`);
+  if (d.kind && d.kind !== 'event') lines.push(`CATEGORIES:${KIND_CATEGORY[d.kind]}`);
   if (d.repeat === 'CUSTOM' && d.rruleRaw) lines.push(`RRULE:${d.rruleRaw}`);
   else if (d.repeat !== 'NONE' && d.repeat !== 'CUSTOM') lines.push(`RRULE:FREQ=${d.repeat}`);
   lines.push(`DTSTAMP:${now}`, `LAST-MODIFIED:${now}`, `SEQUENCE:${sequence}`);
@@ -518,7 +534,7 @@ export function patchIcs(raw: string, d: EventDraft, uid?: string): string {
       const n = propName(l);
       if (n === 'SEQUENCE') seq = Number(parseProp(l)?.value) || 0;
       // A series turned into a single event drops its exceptions too.
-      if (REPLACED.has(n) || (d.repeat === 'NONE' && (n === 'EXDATE' || n === 'RDATE'))) continue;
+      if (REPLACED.has(n) || (n === 'CATEGORIES' && d.kind !== undefined) || (d.repeat === 'NONE' && (n === 'EXDATE' || n === 'RDATE'))) continue;
     }
     if (u.startsWith('END:')) depth--;
     kept.push(l);
