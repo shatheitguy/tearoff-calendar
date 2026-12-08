@@ -1,0 +1,57 @@
+# Builds the landing page (website/) and the web version of the app (served at /app/)
+# and publishes both to GitHub Pages on every push to master.
+name: Website
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Serve the web app from /<repo>/app
+        run: |
+          node -e "
+            const fs = require('fs');
+            const j = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+            j.expo.experiments = { ...(j.expo.experiments || {}), baseUrl: '/${{ github.event.repository.name }}/app' };
+            fs.writeFileSync('app.json', JSON.stringify(j, null, 2));
+          "
+      - run: npx expo export --platform web --output-dir dist
+      - name: Assemble site
+        run: |
+          mkdir -p _site/app
+          cp -r website/. _site/
+          cp assets/icon.png _site/icon.png
+          cp -r dist/. _site/app/
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
