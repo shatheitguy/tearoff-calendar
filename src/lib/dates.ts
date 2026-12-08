@@ -1,10 +1,14 @@
-export const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-export const MONTHS_SHORT = MONTHS.map((m) => m.slice(0, 3));
-export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-export const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+import { getLang, loc, tr } from '../i18n';
+
+// Month and weekday names in the current UI language. These are live views over the
+// locale tables, so `MONTHS[i]` always reads the language that is active right now.
+const live = (pick: () => string[]) => new Proxy([] as string[], { get: (_, k) => (pick() as any)[k], has: (_, k) => k in pick() });
+export const MONTHS = live(() => loc().months);
+export const MONTHS_SHORT = live(() => (getLang() === 'en' ? loc().months.map((m) => m.slice(0, 3)) : loc().months));
+export const WEEKDAYS = live(() => loc().weekdays);
+export const WEEKDAY_LETTERS = live(() => loc().letters);
+/** Short weekday names for wide headers ("Sun"; full names in Tamil/Arabic, which have no standard abbreviations). */
+export const WEEKDAYS_SHORT = live(() => (getLang() === 'en' ? loc().weekdays.map((w) => w.slice(0, 3)) : loc().letters));
 
 export const DAY_MS = 86400000;
 
@@ -39,21 +43,25 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 export function fmtTime(d: Date): string {
   const h = d.getHours();
-  return `${h % 12 || 12}:${pad(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${h % 12 || 12}:${pad(d.getMinutes())} ${h < 12 ? loc().am : loc().pm}`;
 }
-export const fmtHour = (h: number) => (h === 0 || h === 24 ? '12 AM' : h === 12 ? 'Noon' : h < 12 ? `${h} AM` : `${h - 12} PM`);
+export const fmtHour = (h: number) => (h === 0 || h === 24 ? `12 ${loc().am}` : h === 12 ? tr('Noon') : h < 12 ? `${h} ${loc().am}` : `${h - 12} ${loc().pm}`);
 export const fmtDateLong = (d: Date) =>
-  `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
-export const fmtDateMed = (d: Date) => `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
-export const fmtDayHeader = (d: Date) => `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  getLang() === 'en'
+    ? `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`
+    : `${WEEKDAYS[d.getDay()]}، ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`.replace('،', getLang() === 'ar' ? '،' : ',');
+export const fmtDateMed = (d: Date) =>
+  getLang() === 'en' ? `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+export const fmtDayHeader = (d: Date) =>
+  getLang() === 'en' ? `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}` : `${WEEKDAYS[d.getDay()]}${getLang() === 'ar' ? '،' : ','} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 export const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const isoTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 export function fmtAgo(ms?: number): string {
-  if (!ms) return 'Never synced';
+  if (!ms) return tr('Never synced');
   const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 60) return 'Updated just now';
-  if (s < 3600) return `Updated ${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `Updated ${Math.round(s / 3600)} hr ago`;
-  return `Updated ${fmtDateMed(new Date(ms))}`;
+  if (s < 60) return tr('Updated just now');
+  if (s < 3600) return tr('Updated {n} min ago', { n: Math.round(s / 60) });
+  if (s < 86400) return tr('Updated {n} hr ago', { n: Math.round(s / 3600) });
+  return tr('Updated {d}', { d: fmtDateMed(new Date(ms)) });
 }

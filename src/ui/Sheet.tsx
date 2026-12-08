@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { IconButton } from './Glass';
 import { useLayout } from './layout';
+import { tr } from '../i18n';
 
 const ORIENTATIONS = ['portrait', 'landscape-left', 'landscape-right'] as const;
 
@@ -18,7 +19,7 @@ export function Sheet({ visible, onClose, children }: { visible: boolean; onClos
     const h = Math.min(L.height - insets.top - insets.bottom - 48, 860);
     return (
       <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
-        <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: t.scrim }]} onPress={onClose} accessibilityLabel="Close" />
+        <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: t.scrim }]} onPress={onClose} accessibilityLabel={tr('Close')} />
         <View pointerEvents="box-none" style={styles.center}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -39,7 +40,7 @@ export function Sheet({ visible, onClose, children }: { visible: boolean; onClos
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: t.scrim }]} />
-      <Pressable style={{ height: insets.top + 14 }} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={{ height: insets.top + 14 }} onPress={onClose} accessibilityLabel={tr('Close')} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.sheet, { backgroundColor: t.grouped }]}>
         <View style={[styles.grabber, { backgroundColor: t.tertiary }]} />
         {children}
@@ -61,12 +62,12 @@ export function SheetHeader({
   const t = useTheme();
   return (
     <View style={styles.header}>
-      <IconButton name="close" label="Cancel" onPress={onCancel} />
+      <IconButton name="close" label={tr('Cancel')} onPress={onCancel} />
       <Text style={[styles.title, { color: t.label }]} numberOfLines={1}>{title}</Text>
       {right ??
         (onDone ? (
           <View style={{ opacity: doneDisabled ? 0.4 : 1 }}>
-            <IconButton name={doneIcon} label="Done" tint={t.accent} onPress={doneDisabled ? undefined : onDone} />
+            <IconButton name={doneIcon} label={tr('Done')} tint={t.accent} onPress={doneDisabled ? undefined : onDone} />
           </View>
         ) : (
           <View style={{ width: 44 }} />

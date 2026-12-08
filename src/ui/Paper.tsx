@@ -1,0 +1,107 @@
+// Shared "printed calendar" look: paper colours, inks, grain and the ring binding.
+// Light mode is cream paper with dark ink; dark mode is a dark sheet with light ink.
+
+import React from 'react';
+import { Image, Platform, PlatformColor, StyleSheet, View } from 'react-native';
+import { hasSystemAccent } from '../theme';
+import { LinearGradient } from 'expo-linear-gradient';
+
+export const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, "Times New Roman", serif' });
+const GRAIN = require('../../assets/paper-grain.png');
+const WIRE = require('../../assets/binding-wire.png');
+
+export function paperPalette(dark: boolean) {
+  return dark
+    ? {
+        paper: '#1F1D1A', ink: '#ECE5D6', faint: 'rgba(236,229,214,0.74)', rule: 'rgba(236,229,214,0.18)',
+        blue: '#9DB4FF', red: '#FF6B6B', banner: '#A3202F', border: 'rgba(255,240,210,0.12)',
+        desk: '#0B0B0C', edge1: '#1A1815', edge2: '#24211D', grain: 0.9,
+        board: '#2E2922', boardEdge: '#1A1713',
+      }
+    : {
+        paper: '#FBF5E6', ink: '#2A241B', faint: 'rgba(42,36,27,0.74)', rule: 'rgba(42,36,27,0.22)',
+        blue: '#1F3A8A', red: '#B3122B', banner: '#B3122B', border: 'rgba(90,70,40,0.25)',
+        desk: '#ECE9E2', edge1: '#E2D8C1', edge2: '#F3ECDB', grain: 0.35,
+        board: '#8F7B5C', boardEdge: '#6E5D44',
+      };
+}
+
+/**
+ * The printing colour (frame, header band, day numbers). Follows the system accent
+ * (Material You on Android 12+); otherwise the system red the rest of the app uses.
+ */
+export function printInk(dark: boolean): { frame: string; band: string } {
+  if (hasSystemAccent) {
+    const pc = (n: string) => PlatformColor(`@android:color/${n}`) as unknown as string;
+    return dark ? { frame: pc('system_accent1_200'), band: pc('system_accent1_800') } : { frame: pc('system_accent1_600'), band: pc('system_accent1_600') };
+  }
+  // no user colour to read (iOS, web, Android before 12): the same system red the app's buttons use
+  return dark ? { frame: '#FF453A', band: '#7E1D18' } : { frame: '#FF3B30', band: '#FF3B30' };
+}
+
+/** Paper fibres and a faint aged edge; put first inside a sheet with overflow hidden. */
+export function PaperGrain({ dark }: { dark: boolean }) {
+  return (
+    <>
+      <Image source={GRAIN} resizeMode="repeat" style={[styles.grain, { opacity: paperPalette(dark).grain }]} />
+      {/* room light falls from above: the top of the sheet is a touch brighter */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={dark ? ['rgba(255,245,225,0.06)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.18)'] : ['rgba(255,255,255,0.35)', 'rgba(255,255,255,0)', 'rgba(110,80,30,0.08)']}
+        locations={[0, 0.45, 1]}
+        style={styles.grain}
+      />
+      {/* aged, slightly darker paper toward the left and right edges */}
+      <LinearGradient
+        pointerEvents="none"
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        colors={dark ? ['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.25)'] : ['rgba(130,95,35,0.10)', 'rgba(130,95,35,0)', 'rgba(130,95,35,0)', 'rgba(130,95,35,0.10)']}
+        locations={[0, 0.07, 0.93, 1]}
+        style={styles.grain}
+      />
+      {/* the bottom of a hanging sheet curls up a little: shade, then a thin catch-light at the lip */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(0,0,0,0)', dark ? 'rgba(0,0,0,0.28)' : 'rgba(90,60,20,0.10)', dark ? 'rgba(255,240,210,0.06)' : 'rgba(255,255,255,0.55)']}
+        locations={[0, 0.85, 1]}
+        style={styles.curl}
+      />
+    </>
+  );
+}
+
+/** Soft wall light behind the pad; use as a screen background. */
+export function Wall({ dark }: { dark: boolean }) {
+  return (
+    <LinearGradient
+      pointerEvents="none"
+      colors={dark ? ['#1A1917', '#0B0B0A'] : ['#F1ECE2', '#D8D0C0']}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+}
+
+/** Printed-ink softness for big type. */
+export const inkBleed = (color: string) =>
+  /^#[0-9a-f]{8}$/i.test(color) ? { textShadowColor: color, textShadowRadius: 1.2, textShadowOffset: { width: 0, height: 0 } } : {};
+
+/**
+ * Twin-wire spiral binding across the top of the sheet, like a wall calendar: a rendered metal
+ * wire tile (loops, punched holes, shadow on the paper) repeated across the width. It overlaps
+ * the sheet's top edge; put it just before the sheet.
+ */
+export function Binding({ dark }: { dark: boolean; rings?: number[] }) {
+  return (
+    <View style={styles.binding} pointerEvents="none">
+      <Image source={WIRE} resizeMode="repeat" style={[styles.wire, dark && { opacity: 0.92 }]} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  binding: { height: 22, marginTop: 8, marginBottom: -12, zIndex: 10, elevation: 10, paddingHorizontal: 4 },
+  wire: { width: '100%', height: 22 },
+  grain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
+  curl: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 34 },
+});

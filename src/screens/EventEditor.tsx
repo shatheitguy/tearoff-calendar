@@ -8,6 +8,7 @@ import { addDays, fmtDateMed, fmtTime, isoDate, isoTime, startOfDay } from '../l
 import { Repeat } from '../lib/ics';
 import { ALL_DAY_ALERTS, alarmLabel, TIMED_ALERTS } from '../lib/alerts';
 import { Group, Row, Sheet, SheetHeader } from '../ui/Sheet';
+import { tr } from '../i18n';
 
 const REPEAT_LABEL: Record<Repeat, string> = {
   NONE: 'Never', DAILY: 'Every Day', WEEKLY: 'Every Week', MONTHLY: 'Every Month', YEARLY: 'Every Year', CUSTOM: 'Custom',
@@ -61,7 +62,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
     if (alertTouched ? alert !== null : !!existing?.alarms.length) setAlert(null); // options differ for all-day
   };
   const alertText = alertTouched || !existing?.alarms.length
-    ? (allDay ? ALL_DAY_ALERTS : TIMED_ALERTS).find((o) => o.value === alert)?.label ?? 'None'
+    ? tr((allDay ? ALL_DAY_ALERTS : TIMED_ALERTS).find((o) => o.value === alert)?.label ?? 'None')
     : alarmLabel(existing.alarms[0], allDay) + (existing.alarms.length > 1 ? ` +${existing.alarms.length - 1}` : '');
   const [open, setOpen] = useState<Open>(null);
   const [saving, setSaving] = useState(false);
@@ -119,7 +120,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
   return (
     <>
       <SheetHeader
-        title={isEdit ? 'Edit Event' : 'New Event'}
+        title={tr(isEdit ? 'Edit Event' : 'New Event')}
         onCancel={onClose}
         onDone={save}
         doneDisabled={saving || invalid}
@@ -127,37 +128,37 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
       />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: 4, paddingBottom: 40 }}>
         {!!error && (
-          <View style={[styles.error, { backgroundColor: t.accent + '1F' }]}>
+          <View style={[styles.error, { backgroundColor: t.accentSoft }]}>
             <Ionicons name="alert-circle" size={20} color={t.accent} />
             <Text style={{ color: t.accent, flex: 1, fontSize: 15 }}>{error}</Text>
           </View>
         )}
         <Group>
-          <Input t={t} value={title} onChangeText={setTitle} placeholder="Title" autoFocus={!isEdit} big />
-          <Input t={t} value={location} onChangeText={setLocation} placeholder="Location or Video Call" />
+          <Input t={t} value={title} onChangeText={setTitle} placeholder={tr('Title')} autoFocus={!isEdit} big />
+          <Input t={t} value={location} onChangeText={setLocation} placeholder={tr('Location or Video Call')} />
         </Group>
 
-        <Group footer={existing?.recurring ? 'This is a repeating event. Changes apply to every event in the series.' : undefined}>
-          <Row label="All-day" right={<Switch value={allDay} onValueChange={toggleAllDay} trackColor={{ true: '#34C759', false: t.fill }} />} />
-          <DateRow t={t} label="Starts" value={start} allDay={allDay} which="start" open={open} toggle={toggle} onChange={changeStart} />
-          <DateRow t={t} label="Ends" value={end} allDay={allDay} which="end" open={open} toggle={toggle} onChange={setEnd} invalid={invalid} />
+        <Group footer={existing?.recurring ? tr('This is a repeating event. Changes apply to every event in the series.') : undefined}>
+          <Row label={tr('All-day')} right={<Switch value={allDay} onValueChange={toggleAllDay} trackColor={{ true: '#34C759', false: t.fill }} />} />
+          <DateRow t={t} label={tr('Starts')} value={start} allDay={allDay} which="start" open={open} toggle={toggle} onChange={changeStart} />
+          <DateRow t={t} label={tr('Ends')} value={end} allDay={allDay} which="end" open={open} toggle={toggle} onChange={setEnd} invalid={invalid} />
         </Group>
 
         <Group>
-          <Row label="Repeat" value={REPEAT_LABEL[repeat]} onPress={() => toggle('repeat')} right={<Chevron t={t} open={open === 'repeat'} />} />
+          <Row label={tr('Repeat')} value={tr(REPEAT_LABEL[repeat])} onPress={() => toggle('repeat')} right={<Chevron t={t} open={open === 'repeat'} />} />
           {open === 'repeat' &&
             repeatOptions.map((r) => (
-              <Row key={r} label={REPEAT_LABEL[r]} onPress={() => { setRepeat(r); setOpen(null); }} right={repeat === r ? <Ionicons name="checkmark" size={20} color={t.accent} /> : undefined} />
+              <Row key={r} label={tr(REPEAT_LABEL[r])} onPress={() => { setRepeat(r); setOpen(null); }} right={repeat === r ? <Ionicons name="checkmark" size={20} color={t.accent} /> : undefined} />
             ))}
         </Group>
 
         <Group>
-          <Row label="Alert" value={alertText} onPress={() => toggle('alert')} right={<Chevron t={t} open={open === 'alert'} />} />
+          <Row label={tr('Alert')} value={alertText} onPress={() => toggle('alert')} right={<Chevron t={t} open={open === 'alert'} />} />
           {open === 'alert' &&
             (allDay ? ALL_DAY_ALERTS : TIMED_ALERTS).map((o) => (
               <Row
                 key={String(o.value)}
-                label={o.label}
+                label={tr(o.label)}
                 onPress={() => { setAlert(o.value); setOpen(null); }}
                 right={alertTouched && alert === o.value ? <Ionicons name="checkmark" size={20} color={t.accent} /> : undefined}
               />
@@ -166,7 +167,7 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
 
         <Group>
           <Row
-            label="Calendar"
+            label={tr('Calendar')}
             onPress={() => toggle('calendar')}
             right={
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -196,8 +197,8 @@ function EditorBody({ existing, defaultStart, onClose }: { existing?: EventItem;
         </Group>
 
         <Group>
-          <Input t={t} value={url} onChangeText={setUrl} placeholder="URL" autoCapitalize="none" keyboardType="url" />
-          <Input t={t} value={notes} onChangeText={setNotes} placeholder="Notes" multiline />
+          <Input t={t} value={url} onChangeText={setUrl} placeholder={tr('URL')} autoCapitalize="none" keyboardType="url" />
+          <Input t={t} value={notes} onChangeText={setNotes} placeholder={tr('Notes')} multiline />
         </Group>
       </ScrollView>
     </>

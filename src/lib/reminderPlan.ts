@@ -2,6 +2,7 @@
 import type { EventItem } from '../store';
 import { alarmTime } from './alerts';
 import { addDays, DAY_MS, fmtDateMed, fmtTime, sameDay, WEEKDAYS } from './dates';
+import { tr } from '../i18n';
 
 export const REMINDER_DAYS = 14;
 
@@ -13,13 +14,13 @@ function hash(s: string): string {
 
 export function whenText(e: EventItem, fire: Date): string {
   const day = sameDay(e.start, fire)
-    ? 'Today'
+    ? tr('Today')
     : sameDay(e.start, addDays(fire, 1))
-      ? 'Tomorrow'
+      ? tr('Tomorrow')
       : e.start.getTime() - fire.getTime() < 6 * DAY_MS
         ? WEEKDAYS[e.start.getDay()]
         : fmtDateMed(e.start);
-  const time = e.allDay ? 'all-day' : `${fmtTime(e.start)} – ${fmtTime(e.end)}`;
+  const time = e.allDay ? tr('all-day') : `${fmtTime(e.start)} – ${fmtTime(e.end)}`;
   return `${day}, ${time}${e.location ? ` · ${e.location}` : ''}`;
 }
 

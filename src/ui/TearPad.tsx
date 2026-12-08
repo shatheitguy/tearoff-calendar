@@ -1,0 +1,463 @@
+// A tear-off pad: a stack of paper sheets under a twin-wire binding.
+//
+// Rip: touch the sheet and drag. The corner nearest your finger peels toward it along a fold
+// line that follows the finger (bottom-right, bottom-left, top-left or top-right), showing the
+// back of the paper. Let go slowly part-way and the sheet settles back; flick fast (or pull it almost
+// all the way) and it rips off and falls, revealing the next sheet.
+//
+// Stick back: swipe up from the lower half (straight up, or up-left / up-right from a bottom
+// corner). Yesterday's sheet comes in from the front and presses onto the pad.
+//
+// Sheets for dates already past are drawn crumpled: they've been torn off once.
+// Every frame only updates transforms on views that are cached as textures; nothing re-renders.
+
+import React, { ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, Image, PanResponder, Platform, StyleSheet, View, ViewStyle } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Binding, PaperGrain, paperPalette } from './Paper';
+
+const CRUMPLE = require('../../assets/crumple.png');
+const native = Platform.OS !== 'web';
+const tap = (style: Haptics.ImpactFeedbackStyle) => {
+  if (native) Haptics.impactAsync(style).catch(() => {});
+};
+const deg = (a: Animated.Value) => a.interpolate({ inputRange: [-3600, 3600], outputRange: ['-3600deg', '3600deg'] });
+const FLICK = 0.55; // px/ms: faster than this along the pull rips the sheet
+
+type Mode = 'none' | 'wait' | 'peel' | 'stick';
+const BLOCK = 16; // px of page block under the top sheet when the whole year is still to come
+const DECIDE = 10; // px of travel before the direction is locked in
+
+export function TearPad({
+  pageKey,
+  render,
+  onTurn,
+  dark,
+  fill = false,
+  style,
+  used,
+  left = 0.5,
+}: {
+  /** Identity of the current sheet; when it changes the new top sheet is laid flat. */
+  pageKey: string | number;
+  /** offset -1 = previous sheet, 0 = current, 1 = next; h = pad height (0 until measured). */
+  render: (offset: -1 | 0 | 1, h: number) => ReactNode;
+  onTurn: (dir: 1 | -1) => void;
+  dark: boolean;
+  rings?: number[];
+  /** Fill the parent's height (daily page) instead of sizing to the next sheet (month). */
+  fill?: boolean;
+  style?: ViewStyle;
+  /** Whether that sheet's date is already past (drawn crumpled). */
+  used?: (offset: -1 | 0 | 1) => boolean;
+  /** Share of the year's sheets still under this one (0 … 1): the block thins out towards year end. */
+  left?: number;
+}) {
+  const pal = paperPalette(dark);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  // While sticking, the fold layer shows the previous sheet and the current one waits underneath.
+  // Keyed by page, so it switches off in the same render the page turns.
+  const [revKey, setRevKey] = useState<string | number | null>(null);
+  const rev = revKey === pageKey;
+  const keyRef = useRef(pageKey);
+  keyRef.current = pageKey;
+  const sz = useRef(size);
+  sz.current = size;
+  const W = size.w;
+  const H = size.h;
+  const L = 3 * (W + H); // rotated clipping box, big enough to hold the whole sheet at any angle
+
+  // Every animated quantity, updated directly (no React render per frame).
+  const a = useMemo(
+    () => ({
+      boxX: new Animated.Value(0), boxY: new Animated.Value(0), boxRot: new Animated.Value(0),
+      pageX: new Animated.Value(0), pageRot: new Animated.Value(0),
+      flapX: new Animated.Value(0), flapRot: new Animated.Value(0),
+      foldRot: new Animated.Value(0), foldX: new Animated.Value(0),
+      pullX: new Animated.Value(0), pullY: new Animated.Value(0), pullRot: new Animated.Value(0),
+      fade: new Animated.Value(1), cast: new Animated.Value(0), torn: new Animated.Value(0),
+    }),
+    [],
+  );
+  const drag = useRef(new Animated.ValueXY()).current;
+  const mode = useRef<Mode>('none');
+  const corner = useRef({ x: 0, y: 0 });
+  const busy = useRef(false);
+  const padRef = useRef<React.ComponentRef<typeof View>>(null);
+  const padPos = useRef({ x: 0, y: 0 });
+  const start = useRef({ x: 0, y: 0 });
+  const off = useRef({ x: 0, y: 0 }); // stick: where the previous sheet's corner starts (fully off the pad)
+  const stickP = useRef(0); // stick progress 0 … 1
+  const revReady = useRef(false);
+  const stickDrag = (p: number) => {
+    stickP.current = p;
+    if (revReady.current) drag.setValue({ x: off.current.x * (1 - p), y: off.current.y * (1 - p) });
+  };
+  /**
+   * Lock the gesture once the finger has travelled far enough:
+   *  - any upward swipe (straight up, or up from a bottom corner) sticks the previous sheet back;
+   *  - everything else rips: the corner that folds is the one the finger pulls away from,
+   *    so a downward swipe lifts a top corner (the side you touched), sideways lifts the far side.
+   */
+  const decide = (dx: number, dy: number, force = false) => {
+    const d = Math.hypot(dx, dy);
+    if (d < DECIDE && !force) return false;
+    if (d < 2) return false;
+    const { w, h } = sz.current;
+    const { x: x0, y: y0 } = start.current;
+    if (dy < 0 && -dy >= Math.abs(dx) * 0.4) {
+      // The rip played backwards: the previous sheet unfolds back onto the pad from a top corner,
+      // coming from the opposite side to the swipe (swipe up-right → its top-right corner returns).
+      corner.current = { x: Math.abs(dx) > d * 0.3 ? (dx > 0 ? w : 0) : x0 < w / 2 ? 0 : w, y: 0 };
+      const k = (Math.hypot(w, h) * 2.1) / d;
+      off.current = { x: -dx * k, y: -dy * k };
+      stickP.current = 0;
+      revReady.current = false;
+      mode.current = 'stick';
+      setRevKey(keyRef.current);
+      return true;
+    }
+    const sideways = Math.abs(dx) > d * 0.3;
+    const vertical = Math.abs(dy) > d * 0.3;
+    corner.current = {
+      x: sideways ? (dx < 0 ? w : 0) : x0 < w / 2 ? 0 : w,
+      y: vertical ? (dy < 0 ? h : 0) : y0 < h / 2 ? 0 : h,
+    };
+    mode.current = 'peel';
+    return true;
+  };
+  const measure = () => padRef.current?.measureInWindow((x: number, y: number) => (padPos.current = { x, y }));
+
+  /** Place the fold for a drag of (dx, dy) from the grabbed corner. */
+  const layout = (dx: number, dy: number) => {
+    const { w, h } = sz.current;
+    if (!w || !h) return;
+    const BL = 3 * (w + h);
+    const C = corner.current;
+    const diag = Math.hypot(w, h);
+    // Like real paper, the corner can only come in over the page: it never crosses the two edges
+    // that meet at it. Clamping each axis keeps the fold continuous when the finger comes back past
+    // where it started (the fold just shrinks to nothing) instead of swinging round or snapping.
+    dx = C.x === 0 ? Math.max(0, dx) : Math.min(0, dx);
+    dy = C.y === 0 ? Math.max(0, dy) : Math.min(0, dy);
+    // peel: fold line = perpendicular bisector of the corner and the finger
+    const Tx = C.x + dx;
+    const Ty = C.y + dy;
+    let nx = C.x - Tx;
+    let ny = C.y - Ty;
+    let len = Math.hypot(nx, ny);
+    if (len < 0.01) {
+      nx = C.x - w / 2;
+      ny = C.y - h / 2;
+      len = 0;
+      const k = Math.hypot(nx, ny);
+      nx /= k;
+      ny /= k;
+    } else {
+      nx /= len;
+      ny /= len;
+    }
+    const c = (nx * (C.x + Tx) + ny * (C.y + Ty)) / 2 + (len === 0 ? 1 : 0);
+    const theta = (Math.atan2(ny, nx) * 180) / Math.PI;
+    const e = c - (nx * w) / 2 - (ny * h) / 2; // page centre's distance to the fold
+    const t = e - BL / 2;
+    a.boxX.setValue(t * nx);
+    a.boxY.setValue(t * ny);
+    a.boxRot.setValue(theta);
+    a.pageX.setValue(-t);
+    a.pageRot.setValue(-theta);
+    // the page mirrored across the fold, centred e beyond it, rotated θ+180 relative to the box
+    a.flapX.setValue(BL / 2 + e); // centre sits e beyond the fold (box-local x = BL + e)
+    a.flapRot.setValue(theta + 180);
+    // shading strip along the fold, inside the flap, turned back to the fold's direction
+    a.foldRot.setValue(-(theta + 180));
+    a.foldX.setValue(-e);
+    a.torn.setValue(len > 4 ? 1 : 0);
+    a.cast.setValue(Math.min(0.2, len / diag / 2));
+    a.fade.setValue(len > diag * 1.6 ? Math.max(0, 1 - (len - diag * 1.6) / (diag * 0.5)) : 1);
+  };
+
+  const reset = () => {
+    mode.current = 'none';
+    drag.setValue({ x: 0, y: 0 });
+    a.pullX.setValue(0);
+    a.pullY.setValue(0);
+    a.pullRot.setValue(0);
+    a.fade.setValue(1);
+    a.cast.setValue(0);
+    a.torn.setValue(0);
+    corner.current = { x: sz.current.w, y: sz.current.h };
+    mode.current = 'peel';
+    layout(0, 0);
+    mode.current = 'none';
+  };
+
+  // Drive the geometry from the drag value, also while it animates after release.
+  useLayoutEffect(() => {
+    const id = drag.addListener(({ x, y }) => mode.current !== 'none' && mode.current !== 'wait' && layout(x, y));
+    return () => drag.removeListener(id);
+  }, []);
+  useLayoutEffect(() => {
+    if (rev && mode.current === 'stick' && !revReady.current) {
+      revReady.current = true;
+      stickDrag(stickP.current);
+    }
+  }, [rev]);
+  // A new top sheet (or a stick that was let go) lies flat again.
+  useLayoutEffect(() => {
+    if (rev) return;
+    revReady.current = false;
+    reset();
+    busy.current = false;
+  }, [pageKey, size.w, size.h, rev]);
+
+  const finish = (dir: 1 | -1) => {
+    mode.current = 'none';
+    setRevKey(null); // batched with the page turn, so no stale reversed state can come back later
+    onTurnRef.current(dir);
+  };
+  const onTurnRef = useRef(onTurn);
+  onTurnRef.current = onTurn;
+
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => !busy.current && Math.hypot(g.dx, g.dy) > 8,
+      onMoveShouldSetPanResponderCapture: (_, g) => !busy.current && Math.hypot(g.dx, g.dy) > 12,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (_, g) => {
+        // Don't guess yet: the first real movement decides (and then locks) what this gesture is.
+        start.current = { x: g.x0 - padPos.current.x, y: g.y0 - padPos.current.y };
+        mode.current = 'wait';
+        measure(); // keep the pad position fresh for the next touch (the pad can scroll)
+      },
+      onPanResponderMove: (_, g) => {
+        if (mode.current === 'wait' && !decide(g.dx, g.dy)) return;
+        if (mode.current === 'stick') {
+          stickDrag(Math.min(1, Math.max(0, -g.dy / ((sz.current.h || 600) * 0.7))));
+          return;
+        }
+        if (mode.current === 'peel') drag.setValue({ x: g.dx, y: g.dy });
+      },
+      onPanResponderRelease: (_, g) => {
+        const { w, h } = sz.current;
+        const diag = Math.hypot(w, h) || 800;
+        if (mode.current === 'wait' && !decide(g.dx, g.dy, true)) {
+          mode.current = 'none'; // a tap: nothing to do
+          return;
+        }
+        if (mode.current === 'stick') {
+          const now = Math.max(stickP.current, Math.min(1, -g.dy / (h * 0.7 || 420)));
+          const settle = () => {
+            // wait for the reversed layers if the swipe was quicker than a render
+            if (!revReady.current) {
+              revReady.current = true;
+              stickDrag(now);
+            }
+          };
+          settle();
+          busy.current = true;
+          if (now > 0.5 || g.vy < -FLICK) {
+            // unfold the rest of the way and press it flat
+            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 380 * (1 - now) + 140, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
+              tap(Haptics.ImpactFeedbackStyle.Rigid);
+              finish(-1);
+            });
+          } else {
+            // not far enough: it folds away again
+            Animated.timing(drag, { toValue: off.current, duration: 300, easing: Easing.in(Easing.quad), useNativeDriver: false }).start(() => {
+              busy.current = false;
+              setRevKey(null);
+            });
+          }
+          return;
+        }
+        const d = Math.hypot(g.dx, g.dy) || 1;
+        const speed = (g.vx * g.dx + g.vy * g.dy) / d; // along the pull
+        const far = d > diag * 1.1;
+        if (speed > FLICK || far) {
+          // rip: carry on in the same direction until the sheet is off the pad
+          busy.current = true;
+          tap(Haptics.ImpactFeedbackStyle.Medium);
+          const k = (diag * 2.3) / d;
+          Animated.timing(drag, {
+            toValue: { x: g.dx * k, y: g.dy * k },
+            duration: Math.max(220, 520 - speed * 120),
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: false,
+          }).start(({ finished }) => (finished ? finish(1) : (busy.current = false)));
+        } else {
+          // let go slowly: the paper settles back onto the pad
+          // let go slowly: the paper settles back flat, easing in without overshooting the corner
+          Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 260 + Math.min(180, d * 0.4), easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
+            if (!busy.current) mode.current = 'none';
+          });
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+        if (mode.current === 'stick') setRevKey(null);
+      },
+    }),
+  ).current;
+
+  const abs = StyleSheet.absoluteFill;
+  const crumple = (o: -1 | 0 | 1) =>
+    used?.(o) ? (
+      <Image source={CRUMPLE} resizeMode="stretch" pointerEvents="none" style={[abs, { width: '100%', height: '100%', opacity: dark ? 0.45 : 0.75 }]} />
+    ) : null;
+  const ready = W > 0 && H > 0;
+  // last sheet of the year: nothing left underneath but the board
+  const blockH = Math.round(BLOCK * Math.min(1, Math.max(0, left)) * 2) / 2;
+  const lines = Math.max(1, Math.round(blockH / 1.5));
+
+  return (
+    <View style={[styles.wrap, fill && { flex: 1 }, style]}>
+      <Binding dark={dark} />
+      <View
+        style={[{ userSelect: 'none' } as any, fill && { flex: 1 }]}
+        ref={padRef}
+        onLayout={(e) => {
+          setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
+          measure();
+        }}
+        {...pan.panHandlers}
+      >
+        {/* cardboard backing board the pad is glued to: shows past the paper at the sides and below */}
+        <View pointerEvents="none" style={[styles.board, { backgroundColor: pal.board, borderColor: pal.boardEdge }]}>
+          <LinearGradient
+            colors={dark ? ['rgba(255,255,255,0.04)', 'rgba(0,0,0,0.25)'] : ['rgba(255,255,255,0.12)', 'rgba(0,0,0,0.18)']}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+        {/* the block of sheets still to come: many fine page edges, a little uneven */}
+        <View pointerEvents="none" style={[styles.block, { height: blockH, bottom: -blockH }]}>
+          {Array.from({ length: lines }, (_, i) => {
+            const k = lines > 1 ? i / (lines - 1) : 0;
+            const wob = ((i * 37) % 5) * 0.35;
+            return (
+              <View
+                key={i}
+                style={{
+                  height: blockH / lines,
+                  marginLeft: wob + k * 1.2,
+                  marginRight: ((i * 53) % 4) * 0.35 + k * 1.2,
+                  backgroundColor: i % 3 ? pal.edge2 : pal.edge1,
+                  borderBottomWidth: 0.6,
+                  borderBottomColor: dark ? 'rgba(0,0,0,0.55)' : 'rgba(90,65,30,0.22)',
+                  opacity: 1 - k * 0.2,
+                }}
+              />
+            );
+          })}
+          {/* light from above: the top of the block is brighter, the sides fall into shadow */}
+          <LinearGradient
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            colors={['rgba(0,0,0,0.22)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.22)']}
+            locations={[0, 0.04, 0.96, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+          <LinearGradient colors={['rgba(0,0,0,0.18)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.12)']} locations={[0, 0.25, 1]} style={StyleSheet.absoluteFill} />
+        </View>
+
+        {/* next sheet waits underneath; it also gives the pad its height when not filling */}
+        <View style={[fill ? abs : null, styles.clip]} renderToHardwareTextureAndroid>
+          {render(rev ? 0 : 1, H)}
+          {crumple(rev ? 0 : 1)}
+          <Animated.View pointerEvents="none" style={[styles.cast, { opacity: a.cast }]} />
+        </View>
+
+        {ready && (
+          <Animated.View
+            style={[
+              abs,
+              styles.top,
+              {
+                opacity: a.fade,
+                transformOrigin: 'top',
+                transform: [{ translateX: a.pullX }, { translateY: a.pullY }, { rotate: deg(a.pullRot) }],
+              },
+            ]}
+          >
+            {/* rotated clipping box: everything past the fold line is cut away */}
+            <Animated.View
+              style={{
+                position: 'absolute', left: W / 2 - L / 2, top: H / 2 - L / 2, width: L, height: L, overflow: 'hidden',
+                transform: [{ translateX: a.boxX }, { translateY: a.boxY }, { rotate: deg(a.boxRot) }],
+              }}
+            >
+              {/* the part of the sheet still flat on the pad */}
+              <Animated.View
+                renderToHardwareTextureAndroid
+                shouldRasterizeIOS
+                style={{ position: 'absolute', left: L / 2 - W / 2, top: L / 2 - H / 2, width: W, height: H, transform: [{ translateX: a.pageX }, { rotate: deg(a.pageRot) }] }}
+              >
+                {render(rev ? -1 : 0, H)}
+                {crumple(rev ? -1 : 0)}
+              </Animated.View>
+              {/* the folded part: back of the paper, mirrored across the fold */}
+              <Animated.View
+                pointerEvents="none"
+                renderToHardwareTextureAndroid
+                style={{
+                  position: 'absolute', left: L / 2 - W / 2, top: L / 2 - H / 2, width: W, height: H, overflow: 'hidden',
+                  backgroundColor: pal.paper, borderRadius: 2,
+                  transform: [{ translateX: a.flapX }, { rotate: deg(a.flapRot) }],
+                }}
+              >
+                <PaperGrain dark={dark} />
+                <View style={[abs, { backgroundColor: dark ? 'rgba(255,245,225,0.05)' : 'rgba(255,255,255,0.35)' }]} />
+                {/* shading that hugs the fold, turned back to the fold's direction */}
+                <Animated.View style={{ position: 'absolute', left: W / 2 - L, top: H / 2 - L, width: 2 * L, height: 2 * L, transform: [{ rotate: deg(a.foldRot) }] }}>
+                  <Animated.View style={{ position: 'absolute', left: L - 60, top: 0, bottom: 0, width: 60, transform: [{ translateX: a.foldX }] }}>
+                    <LinearGradient
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      colors={dark ? ['rgba(0,0,0,0)', 'rgba(0,0,0,0.45)'] : ['rgba(80,55,20,0)', 'rgba(80,55,20,0.28)']}
+                      style={abs}
+                    />
+                  </Animated.View>
+                </Animated.View>
+              </Animated.View>
+            </Animated.View>
+            {/* the ragged top edge where it tore along the perforation */}
+            <Animated.View pointerEvents="none" style={[styles.tornEdge, { opacity: a.torn }]}>
+              {Array.from({ length: Math.ceil(W / 7) }, (_, i) => (
+                <View key={i} style={[styles.tooth, { backgroundColor: pal.desk, top: -4 - ((i * 5) % 3) }]} />
+              ))}
+            </Animated.View>
+          </Animated.View>
+        )}
+
+        {/* ragged stubs left on the pad by sheets already torn off */}
+        <View pointerEvents="none" style={styles.stubs}>
+          {Array.from({ length: Math.ceil((W || 360) / 9) }, (_, i) => (
+            <View key={i} style={[styles.stub, { backgroundColor: pal.paper, top: -5 + ((i * 7) % 3) }]} />
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    zIndex: 5,
+    marginBottom: BLOCK + 7, // room for the page block and the board under it
+    // the pad hangs on a wall
+    shadowColor: '#000',
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  top: { zIndex: 2 },
+  clip: { overflow: 'hidden', borderBottomLeftRadius: 1.5, borderBottomRightRadius: 1.5 },
+  board: { position: 'absolute', top: -6, left: -5, right: -5, bottom: -(BLOCK + 7), borderRadius: 3, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  block: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
+  cast: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000' },
+  tornEdge: { position: 'absolute', top: 0, left: 0, right: 0, height: 4, flexDirection: 'row', overflow: 'hidden' },
+  tooth: { width: 7, height: 7, transform: [{ rotate: '45deg' }] },
+  stubs: { position: 'absolute', top: 0, left: 0, right: 0, height: 6, flexDirection: 'row', overflow: 'hidden', zIndex: 3 },
+  stub: { width: 9, height: 9, transform: [{ rotate: '45deg' }], opacity: 0.9 },
+});

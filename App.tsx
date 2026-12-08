@@ -10,10 +10,14 @@ import { YearScreen } from './src/screens/YearScreen';
 import { EventDetail } from './src/screens/EventDetail';
 import { EventEditor } from './src/screens/EventEditor';
 import { CalendarsSheet } from './src/screens/CalendarsSheet';
-import { useReminders } from './src/reminders';
+import { SettingsSheet } from './src/screens/SettingsSheet';
+import { DailyPageScreen } from './src/screens/DailyPage';
+import { SettingsProvider, useSettings } from './src/settings';
+import { OverlayContext } from './src/overlay';
+import { usePrayerNotifications, useReminders } from './src/reminders';
 
 type Screen = 'year' | 'month' | 'day';
-type Overlay = null | { kind: 'detail'; item: EventItem } | { kind: 'edit'; item?: EventItem; start?: Date } | { kind: 'calendars' };
+type Overlay = null | { kind: 'detail'; item: EventItem } | { kind: 'edit'; item?: EventItem; start?: Date } | { kind: 'calendars' } | { kind: 'settings' };
 
 function Main() {
   const t = useTheme();
@@ -21,6 +25,8 @@ function Main() {
   const [selected, setSelected] = useState(startOfDay(new Date()));
   const [anchor, setAnchor] = useState(startOfMonth(new Date()));
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const { settings, update } = useSettings();
+  usePrayerNotifications();
   useReminders((item) => {
     select(item.start);
     setOverlay({ kind: 'detail', item });
@@ -40,7 +46,7 @@ function Main() {
   };
 
   return (
-    <>
+    <OverlayContext.Provider value={() => setOverlay({ kind: 'settings' })}>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       {screen === 'year' && (
         <YearScreen
@@ -72,7 +78,12 @@ function Main() {
           onOpenYear={() => setScreen('year')}
         />
       )}
-      {screen === 'day' && <DayScreen {...nav} onBack={() => setScreen('month')} />}
+      {screen === 'day' &&
+        (settings.dailyPage ? (
+          <DailyPageScreen {...nav} onBack={() => setScreen('month')} onTimeline={() => update({ dailyPage: false })} />
+        ) : (
+          <DayScreen {...nav} onBack={() => setScreen('month')} onDailyPage={() => update({ dailyPage: true })} />
+        ))}
 
       <EventDetail
         item={overlay?.kind === 'detail' ? overlay.item : undefined}
@@ -86,16 +97,19 @@ function Main() {
         onClose={() => setOverlay(null)}
       />
       <CalendarsSheet visible={overlay?.kind === 'calendars'} onClose={() => setOverlay(null)} />
-    </>
+      <SettingsSheet visible={overlay?.kind === 'settings'} onClose={() => setOverlay(null)} />
+    </OverlayContext.Provider>
   );
 }
 
 export default function App() {
   return (
     <SafeAreaProvider>
-      <StoreProvider>
-        <Main />
-      </StoreProvider>
+      <SettingsProvider>
+        <StoreProvider>
+          <Main />
+        </StoreProvider>
+      </SettingsProvider>
     </SafeAreaProvider>
   );
 }

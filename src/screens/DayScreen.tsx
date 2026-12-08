@@ -6,6 +6,7 @@ import { addDays, fmtDateLong, fmtHour, fmtTime, MONTHS, sameDay, startOfDay, st
 import { GlassGroup } from '../ui/Glass';
 import { BackCapsule, BottomBar, PageTransition, TopBar } from './Chrome';
 import type { NavProps } from './MonthScreen';
+import { tr } from '../i18n';
 
 const HOUR_H = 58;
 const GUTTER = 58;
@@ -48,7 +49,7 @@ function layout(events: EventItem[], day: Date): Placed[] {
   return placed;
 }
 
-export function DayScreen(p: NavProps & { onBack: () => void }) {
+export function DayScreen(p: NavProps & { onBack: () => void; onDailyPage: () => void }) {
   const t = useTheme();
   const store = useStore();
   const [dir, setDir] = useState(1);
@@ -108,8 +109,8 @@ export function DayScreen(p: NavProps & { onBack: () => void }) {
         <BackCapsule title={MONTHS[day.getMonth()]} onPress={p.onBack} />
         <GlassGroup
           items={[
-            { icon: 'calendar-outline', label: 'Month view', onPress: p.onBack },
-            { icon: 'add', label: 'New event', onPress: () => p.onAdd(), color: t.accent },
+            { icon: 'document-text-outline', label: tr('Daily page'), onPress: p.onDailyPage },
+            { icon: 'add', label: tr('New event'), onPress: () => p.onAdd(), color: t.accent },
           ]}
         />
       </TopBar>
@@ -138,7 +139,7 @@ export function DayScreen(p: NavProps & { onBack: () => void }) {
 
       {allDay.length > 0 && (
         <View style={[styles.allDay, { borderBottomColor: t.separator }]}>
-          <Text style={[styles.allDayLabel, { color: t.secondary }]}>all-day</Text>
+          <Text style={[styles.allDayLabel, { color: t.secondary }]}>{tr('all-day')}</Text>
           <View style={{ flex: 1, gap: 3 }}>
             {allDay.map((e) => (
               <Pressable key={e.key} onPress={() => p.onOpenEvent(e)} style={[styles.chip, { backgroundColor: e.color + '33' }]}>
@@ -155,7 +156,7 @@ export function DayScreen(p: NavProps & { onBack: () => void }) {
         refreshControl={<RefreshControl refreshing={store.syncing} onRefresh={store.syncAll} tintColor={t.secondary} />}
       >
         <View {...dayPan.panHandlers} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ height: HOUR_H * 24 + 16, marginTop: 8 }}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onTimelinePress} accessibilityLabel="Add event at time" />
+          <Pressable style={StyleSheet.absoluteFill} onPress={onTimelinePress} accessibilityLabel={tr('Add event at time')} />
           {Array.from({ length: 25 }, (_, h) => (
             <View key={h} pointerEvents="none" style={[styles.hourRow, { top: h * HOUR_H }]}>
               <Text style={[styles.hourLabel, { color: t.secondary, opacity: isToday && Math.abs(nowTop - h * HOUR_H) < 14 ? 0 : 1 }]}>{fmtHour(h)}</Text>

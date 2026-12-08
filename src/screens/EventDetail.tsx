@@ -6,6 +6,7 @@ import { addDays, fmtDateLong, fmtTime, sameDay } from '../lib/dates';
 import { Group, Row, Sheet, SheetHeader } from '../ui/Sheet';
 import { TextButton } from '../ui/Glass';
 import { alarmLabel } from '../lib/alerts';
+import { tr } from '../i18n';
 
 const REPEAT_TEXT = { NONE: '', DAILY: 'Repeats every day', WEEKLY: 'Repeats every week', MONTHLY: 'Repeats every month', YEARLY: 'Repeats every year', CUSTOM: 'Repeats (custom)' };
 
@@ -20,10 +21,10 @@ export function EventDetail({ item, onClose, onEdit }: { item?: EventItem; onClo
 function whenText(e: EventItem): string[] {
   if (e.allDay) {
     const last = addDays(e.end, -1);
-    return sameDay(e.start, last) ? [fmtDateLong(e.start), 'all-day'] : [`from ${fmtDateLong(e.start)}`, `to ${fmtDateLong(last)}`];
+    return sameDay(e.start, last) ? [fmtDateLong(e.start), tr('all-day')] : [`${tr('from')} ${fmtDateLong(e.start)}`, `${tr('to')} ${fmtDateLong(last)}`];
   }
-  if (sameDay(e.start, e.end)) return [fmtDateLong(e.start), `from ${fmtTime(e.start)} to ${fmtTime(e.end)}`];
-  return [`from ${fmtTime(e.start)} ${fmtDateLong(e.start)}`, `to ${fmtTime(e.end)} ${fmtDateLong(e.end)}`];
+  if (sameDay(e.start, e.end)) return [fmtDateLong(e.start), `${tr('from')} ${fmtTime(e.start)} ${tr('to')} ${fmtTime(e.end)}`];
+  return [`${tr('from')} ${fmtTime(e.start)} ${fmtDateLong(e.start)}`, `${tr('to')} ${fmtTime(e.end)} ${fmtDateLong(e.end)}`];
 }
 
 function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void; onEdit: (e: EventItem) => void }) {
@@ -49,7 +50,7 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
 
   return (
     <>
-      <SheetHeader title="" onCancel={onClose} right={<TextButton title="Edit" onPress={() => onEdit(item)} />} />
+      <SheetHeader title="" onCancel={onClose} right={<TextButton title={tr('Edit')} onPress={() => onEdit(item)} />} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={styles.head}>
           <Text style={[styles.title, { color: t.label }]}>{item.title}</Text>
@@ -58,12 +59,12 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
           {whenText(item).map((l, i) => (
             <Text key={i} style={[styles.when, { color: i === 0 ? t.label : t.secondary }]}>{l}</Text>
           ))}
-          {item.recurring && <Text style={[styles.when, { color: t.secondary }]}>{REPEAT_TEXT[item.repeat]}</Text>}
+          {item.recurring && <Text style={[styles.when, { color: t.secondary }]}>{tr(REPEAT_TEXT[item.repeat])}</Text>}
         </View>
 
         <Group>
           <Row
-            label="Calendar"
+            label={tr('Calendar')}
             right={
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <View style={[styles.dot, { backgroundColor: item.color }]} />
@@ -72,7 +73,7 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
             }
           />
           {item.alarms.map((a, i) => (
-            <Row key={i} label={i === 0 ? 'Alert' : 'Second Alert'} value={alarmLabel(a, item.allDay)} />
+            <Row key={i} label={tr(i === 0 ? 'Alert' : 'Second Alert')} value={alarmLabel(a, item.allDay)} />
           ))}
         </Group>
 
@@ -81,7 +82,7 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
             {!!item.url && <Row label={item.url} color="#007AFF" onPress={() => Linking.openURL(item.url).catch(() => {})} />}
             {!!item.notes && (
               <View style={{ padding: 18 }}>
-                <Text style={{ color: t.secondary, fontSize: 13, marginBottom: 4 }}>Notes</Text>
+                <Text style={{ color: t.secondary, fontSize: 13, marginBottom: 4 }}>{tr('Notes')}</Text>
                 <Text style={{ color: t.label, fontSize: 17, lineHeight: 23 }}>{item.notes}</Text>
               </View>
             )}
@@ -94,13 +95,13 @@ function Body({ item, onClose, onEdit }: { item: EventItem; onClose: () => void;
           <ActivityIndicator color={t.accent} style={{ marginTop: 12 }} />
         ) : !confirm ? (
           <Group>
-            <Row label="Delete Event" color={t.accent} onPress={() => setConfirm(true)} />
+            <Row label={tr('Delete Event')} color={t.accent} onPress={() => setConfirm(true)} />
           </Group>
         ) : (
-          <Group footer={item.recurring ? 'This is a repeating event.' : 'Are you sure you want to delete this event?'}>
-            {item.recurring && <Row label="Delete This Event Only" color={t.accent} onPress={() => del('one')} />}
-            <Row label={item.recurring ? 'Delete All Events' : 'Delete Event'} color={t.accent} onPress={() => del('all')} />
-            <Row label="Cancel" onPress={() => setConfirm(false)} />
+          <Group footer={tr(item.recurring ? 'This is a repeating event.' : 'Are you sure you want to delete this event?')}>
+            {item.recurring && <Row label={tr('Delete This Event Only')} color={t.accent} onPress={() => del('one')} />}
+            <Row label={tr(item.recurring ? 'Delete All Events' : 'Delete Event')} color={t.accent} onPress={() => del('all')} />
+            <Row label={tr('Cancel')} onPress={() => setConfirm(false)} />
           </Group>
         )}
       </ScrollView>

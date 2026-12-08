@@ -1,4 +1,5 @@
 import type { Alarm } from './ics';
+import { getLang, tr } from '../i18n';
 
 export interface AlertOption {
   value: number | null; // minutes before the start; negative = after (all-day: from midnight)
@@ -33,17 +34,18 @@ function plural(n: number, unit: string) {
 }
 
 export function alarmLabel(a: Alarm | undefined, allDay: boolean): string {
-  if (!a) return 'None';
+  if (!a) return tr('None');
   if (a.at !== undefined) {
     const d = new Date(a.at);
     return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   }
   const m = a.minutesBefore ?? 0;
   const known = (allDay ? ALL_DAY_ALERTS : TIMED_ALERTS).find((o) => o.value === m);
-  if (known && !a.fromEnd) return known.label;
+  if (known && !a.fromEnd) return tr(known.label);
   const abs = Math.abs(m);
   const amount = abs % 1440 === 0 && abs ? plural(abs / 1440, 'day') : abs % 60 === 0 && abs ? plural(abs / 60, 'hour') : plural(abs, 'minute');
-  if (m === 0) return a.fromEnd ? 'At end of event' : 'At time of event';
+  if (m === 0) return tr(a.fromEnd ? 'At end of event' : 'At time of event');
+  if (getLang() !== 'en') return `${m > 0 ? '−' : '+'}${abs >= 1440 && abs % 1440 === 0 ? abs / 1440 + 'd' : abs % 60 === 0 ? abs / 60 + 'h' : abs + 'm'}`;
   return `${amount} ${m > 0 ? 'before' : 'after'}${a.fromEnd ? ' end' : ''}`;
 }
 

@@ -3,10 +3,18 @@ import { PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, 
 import { useTheme } from '../theme';
 import { useStore, EventItem } from '../store';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { addDays, fmtDayHeader, fmtTime, monthWeeks, MONTHS, sameDay, sameMonth, startOfDay, WEEKDAY_LETTERS, WEEKDAYS } from '../lib/dates';
+import { addDays, fmtDayHeader, fmtTime, MONTHS, sameDay, startOfDay, WEEKDAYS } from '../lib/dates';
+import { useSettings } from '../settings';
+import { monthMarks, TAMIL_WEEKDAYS, tamilYearOn } from '../lib/panchang';
+import { ARABIC_WEEKDAYS, arabicDigits, hijri, HIJRI_MONTHS } from '../lib/hijri';
+import { holidayName, holidaysOn } from '../lib/holidays';
 import { useLayout } from '../ui/layout';
 import { GlassGroup } from '../ui/Glass';
 import { BackCapsule, BottomBar, PageTransition, TopBar } from './Chrome';
+import { tr } from '../i18n';
+import { PaperGrain, paperPalette, printInk, SERIF, Wall } from '../ui/Paper';
+import { Sticker } from '../ui/Sticker';
+import { TearPad } from '../ui/TearPad';
 
 export interface NavProps {
   selected: Date;
@@ -22,106 +30,45 @@ export function MonthScreen(p: NavProps & { anchor: Date; onChangeMonth: (delta:
   const store = useStore();
   const L = useLayout();
   const insets = useSafeAreaInsets();
-  const [dir, setDir] = useState(1);
-  const [gridH, setGridH] = useState(0);
-  const weeks = monthWeeks(p.anchor.getFullYear(), p.anchor.getMonth());
-  const gridFrom = weeks[0][0];
-  const gridTo = addDays(weeks[weeks.length - 1][6], 1);
+  const selDay = startOfDay(p.selected);
+  const dayEvents = useMemo(
+    () => store.eventsInRange(selDay, addDays(selDay, 1)).filter((e) => daysCovered(e, selDay, addDays(selDay, 1)).length > 0),
+    [store, selDay.getTime()],
+  );
 
-  const events = useMemo(() => store.eventsInRange(gridFrom, gridTo), [store, gridFrom.getTime(), gridTo.getTime()]);
-  const byDay = useMemo(() => {
-    const m = new Map<string, EventItem[]>();
-    for (const e of events) {
-      for (const d of daysCovered(e, gridFrom, gridTo)) {
-        const k = d.toDateString();
-        m.set(k, [...(m.get(k) ?? []), e]);
-      }
-    }
-    return m;
-  }, [events]);
-  const dayEvents = byDay.get(p.selected.toDateString()) ?? [];
-
-  const change = useRef(p.onChangeMonth);
-  change.current = (delta: number) => {
-    setDir(delta);
-    p.onChangeMonth(delta);
-  };
-  const pan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 || Math.abs(g.dy) > 14,
-      onPanResponderRelease: (_, g) => {
-        const d = Math.abs(g.dx) > Math.abs(g.dy) ? g.dx : g.dy;
-        if (Math.abs(d) > 40) change.current(d < 0 ? 1 : -1);
-      },
-    }),
-  ).current;
-
-  const today = new Date();
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <Wall dark={t.dark} />
       <TopBar>
         <BackCapsule title={String(p.anchor.getFullYear())} onPress={p.onOpenYear} />
         <GlassGroup
           items={[
-            { icon: 'list', label: 'Day view', onPress: p.onOpenDay },
-            { icon: 'add', label: 'New event', onPress: () => p.onAdd(), color: t.accent },
+            { icon: 'list', label: tr('Day view'), onPress: p.onOpenDay },
+            { icon: 'add', label: tr('New event'), onPress: () => p.onAdd(), color: t.accent },
           ]}
         />
       </TopBar>
 
       <View style={{ flex: 1, flexDirection: L.split ? 'row' : 'column' }}>
-        <View {...pan.panHandlers} style={L.wide ? { flex: L.split ? 1 : 2.4, paddingBottom: L.split ? Math.max(insets.bottom, 12) + 58 : 0 } : undefined}>
-          <PageTransition k={p.anchor.toISOString()} dir={dir} style={L.wide ? { flex: 1 } : undefined}>
-            <Text style={[styles.title, { color: sameMonth(p.anchor, today) ? t.accent : t.label }]}>{MONTHS[p.anchor.getMonth()]}</Text>
-            <View style={styles.weekHeader}>
-              {(L.wide ? WEEKDAYS.map((w) => w.slice(0, 3)) : WEEKDAY_LETTERS).map((l, i) => (
-                <Text key={i} style={[styles.weekLetter, { color: i === 0 || i === 6 ? t.secondary : t.label }]}>{l}</Text>
-              ))}
-            </View>
-            <View style={L.wide ? { flex: 1 } : undefined} onLayout={L.wide ? (e) => setGridH(e.nativeEvent.layout.height) : undefined}>
-              {weeks.map((week, wi) => {
-                const rowH = L.wide && gridH ? gridH / weeks.length : undefined;
-                const lines = rowH ? Math.max(0, Math.floor((rowH - 40) / 18)) : 0;
-                return (
-                  <View key={wi} style={[styles.week, { borderTopColor: t.separator }, rowH ? { height: rowH } : null]}>
-                    {week.map((d) => {
-                      const inMonth = d.getMonth() === p.anchor.getMonth();
-                      const isToday = sameDay(d, today);
-                      const isSel = sameDay(d, p.selected);
-                      const evs = byDay.get(d.toDateString()) ?? [];
-                      const bg = isSel ? (isToday ? t.accent : t.selected) : 'transparent';
-                      const fg = isSel ? (isToday ? '#fff' : t.selectedText) : isToday ? t.accent : inMonth ? t.label : t.tertiary;
-                      const shown = evs.length > lines ? Math.max(lines - 1, 0) : lines;
-                      return (
-                        <Pressable
-                          key={d.toISOString()}
-                          style={L.wide ? [styles.wideCell, { borderLeftColor: t.separator }, isSel && { backgroundColor: t.fill }] : styles.cell}
-                          onPress={() => (isSel ? p.onOpenDay() : p.onSelect(d))}
-                          accessibilityLabel={`${fmtDayHeader(d)}, ${evs.length} events`}
-                        >
-                          <View style={[styles.dayCircle, L.wide && styles.dayCircleWide, { backgroundColor: bg }]}>
-                            <Text style={[styles.dayNum, L.wide && { fontSize: 17 }, { color: fg, fontWeight: isToday || isSel ? '700' : '400' }]}>{d.getDate()}</Text>
-                          </View>
-                          {L.wide ? (
-                            <View style={{ opacity: inMonth ? 1 : 0.5 }}>
-                              {evs.slice(0, shown).map((e) => <CellEvent key={e.key} e={e} />)}
-                              {evs.length > shown && lines > 0 && (
-                                <Text style={[styles.more, { color: t.secondary }]} numberOfLines={1}>{evs.length - shown} more</Text>
-                              )}
-                            </View>
-                          ) : (
-                            <View style={styles.dots}>
-                              {inMonth && evs.slice(0, 3).map((e) => <View key={e.key} style={[styles.dot, { backgroundColor: e.color }]} />)}
-                            </View>
-                          )}
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                );
-              })}
-            </View>
-          </PageTransition>
+        <View style={L.wide ? { flex: L.split ? 1 : 2.4, paddingBottom: L.split ? Math.max(insets.bottom, 12) + 58 : 0 } : undefined}>
+          <TearPad
+            fill={L.wide}
+            dark={t.dark}
+            rings={[0.2, 0.5, 0.8]}
+            pageKey={p.anchor.getTime()}
+            onTurn={(dir) => p.onChangeMonth(dir)}
+            used={(o) => new Date(p.anchor.getFullYear(), p.anchor.getMonth() + o + 1, 1) <= startOfDay(new Date())}
+            style={styles.pad}
+            left={(11 - p.anchor.getMonth()) / 11}
+            render={(o) => (
+              <MonthSheet
+                anchor={new Date(p.anchor.getFullYear(), p.anchor.getMonth() + o, 1)}
+                selected={p.selected}
+                wide={L.wide}
+                onPressDay={(d, isSel) => (isSel ? p.onOpenDay() : p.onSelect(d))}
+              />
+            )}
+          />
         </View>
 
         <View style={[L.split ? [styles.sidePanel, { borderLeftColor: t.separator }] : styles.listWrap, { borderTopColor: t.separator }]}>
@@ -131,7 +78,7 @@ export function MonthScreen(p: NavProps & { anchor: Date; onChangeMonth: (delta:
           >
             <Text style={[styles.listHeader, { color: t.secondary }]}>{fmtDayHeader(p.selected)}</Text>
             {dayEvents.length === 0 ? (
-              <Text style={[styles.empty, { color: t.tertiary }]}>No Events</Text>
+              <Text style={[styles.empty, { color: t.tertiary }]}>{tr('No Events')}</Text>
             ) : (
               dayEvents.map((e) => <EventRow key={e.key} e={e} day={p.selected} onPress={() => p.onOpenEvent(e)} />)
             )}
@@ -143,6 +90,174 @@ export function MonthScreen(p: NavProps & { anchor: Date; onChangeMonth: (delta:
     </View>
   );
 }
+
+/** One printed month sheet on the pad, laid out like a Tamil wall "sheet" calendar. */
+/** Redraws only when its month, the selected day or the width class changes. */
+const MonthSheet = React.memo(MonthSheetBody, (a, b) => a.anchor.getTime() === b.anchor.getTime() && a.selected.getTime() === b.selected.getTime() && a.wide === b.wide);
+
+function MonthSheetBody({ anchor, selected, wide, onPressDay }: { anchor: Date; selected: Date; wide: boolean; onPressDay: (d: Date, isSel: boolean) => void }) {
+  const t = useTheme();
+  const store = useStore();
+  const { settings: s, city, lang } = useSettings();
+  const pal = paperPalette(t.dark);
+  const { frame, band } = printInk(t.dark);
+  const y = anchor.getFullYear();
+  const m = anchor.getMonth();
+  const today = new Date();
+  const days = new Date(y, m + 1, 0).getDate();
+  const lead = new Date(y, m, 1).getDay();
+
+  // Five rows; when the month spills into a sixth week, that day shares the box above it (24/31).
+  const slots: (Date | null)[] = Array(35).fill(null);
+  const extra: (Date | null)[] = Array(35).fill(null);
+  for (let d = 1; d <= days; d++) {
+    const i = lead + d - 1;
+    if (i < 35) slots[i] = new Date(y, m, d);
+    else extra[i - 7] = new Date(y, m, d);
+  }
+
+  const marks = useMemo(() => (s.tamilDate || s.panchang ? monthMarks(y, m + 1, city) : null), [y, m, city.id, s.tamilDate, s.panchang]);
+  const hols = useMemo(() => Array.from({ length: days }, (_, i) => holidaysOn(y, m + 1, i + 1, city, s.hijriAdjust)), [y, m, city.id, s.hijriAdjust]);
+  const byDay = useMemo(() => {
+    const from = new Date(y, m, 1);
+    const to = new Date(y, m + 1, 1);
+    const out = new Map<number, EventItem[]>();
+    for (const e of store.eventsInRange(from, to)) {
+      for (const d of daysCovered(e, from, to)) out.set(d.getDate(), [...(out.get(d.getDate()) ?? []), e]);
+    }
+    return out;
+  }, [store, y, m]);
+
+  // Header extras follow the same settings as the daily page.
+  const tamilSpan = marks && s.tamilDate ? uniq(marks.map((k) => k.tamilMonth.ta)).join(' - ') : '';
+  const hijriSpan = s.hijri
+    ? uniq([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => (lang === 'ar' ? HIJRI_MONTHS[h.month - 1].ar : tr(HIJRI_MONTHS[h.month - 1].en)))).join(' - ')
+    : '';
+  const tamilYear = s.tamilDate ? tamilYearOn(y, m + 1, 15, city) : null;
+  const monthName = MONTHS[m];
+  const showTamilWeek = s.tamilDate && lang !== 'ta';
+  const showArabicWeek = s.hijri && lang !== 'ar';
+  const notes = [tamilSpan, hijriSpan, tamilYear ? tamilYear.ta + ' வருடம்' : ''].filter(Boolean).join('  ·  ');
+
+  // Watercolour tiles: the accent laid on thinly, a little deeper towards the bottom of the sheet,
+  // never quite the same twice. Opacity on an accent-filled layer, so it works with system colours.
+  const wash = (r: number, c: number) => (t.dark ? 0.1 : 0.07) + r * (t.dark ? 0.035 : 0.045) + (((r * 7 + c) * 37) % 9) * 0.012;
+
+  const dayFace = (d: Date, second: boolean) => {
+    const n = d.getDate();
+    const c = d.getDay();
+    const hol = hols[n - 1];
+    const red = c === 0 || hol.some((h) => h.major);
+    const color = red ? pal.red : pal.ink; // black numbers (white in dark), red Sundays and holidays
+    const isToday = sameDay(d, today);
+    return (
+      <View style={[styles.numRing, second && styles.numRingSmall, isToday && { borderColor: pal.red, transform: [{ rotate: '-8deg' }] }]}>
+        <Text style={[styles.num, second && styles.numSmall, wide && !second && { fontSize: 30 }, { color }]}>{n}</Text>
+      </View>
+    );
+  };
+
+  return (
+    <View style={[styles.sheet, { backgroundColor: pal.paper }, wide ? { flex: 1 } : null]}>
+      <PaperGrain dark={t.dark} />
+      {/* title, centred and light, like a printed wall calendar */}
+      <Text style={[styles.title, { color: pal.ink }]} numberOfLines={1} adjustsFontSizeToFit>
+        {(lang === 'en' ? monthName.toUpperCase() : monthName) + '  ' + y}
+      </Text>
+      {!!notes && <Text style={[styles.titleNote, { color: frame }]} numberOfLines={1} adjustsFontSizeToFit>{notes}</Text>}
+
+      {/* weekday band */}
+      <View style={styles.heads}>
+        {WEEKDAYS.map((w, i) => (
+          <View key={i} style={styles.head}>
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: i === 0 ? pal.red : band, opacity: 1 }]} />
+            <Text style={styles.headText} numberOfLines={1} adjustsFontSizeToFit>
+              {lang === 'en' ? w.toUpperCase() : w}
+            </Text>
+            {showTamilWeek && <Text style={styles.headSub} numberOfLines={1} adjustsFontSizeToFit>{TAMIL_WEEKDAYS[i]}</Text>}
+            {showArabicWeek && <Text style={styles.headSub} numberOfLines={1} adjustsFontSizeToFit>{ARABIC_WEEKDAYS[i]}</Text>}
+          </View>
+        ))}
+      </View>
+
+      {/* five rows of tiles */}
+      <View style={[styles.grid, wide ? { flex: 1 } : null]}>
+        {[0, 1, 2, 3, 4].map((r) => (
+          <View key={r} style={[styles.week, wide ? { flex: 1 } : { height: 70 }]}>
+            {[0, 1, 2, 3, 4, 5, 6].map((c) => {
+              const d = slots[r * 7 + c];
+              const tint = <View style={[StyleSheet.absoluteFill, { backgroundColor: frame, opacity: d ? wash(r, c) : wash(r, c) * 0.45 }]} />;
+              if (!d) return <View key={c} style={styles.box}>{tint}</View>;
+              const d2 = extra[r * 7 + c];
+              const n = d.getDate();
+              const mk = marks?.[n - 1];
+              const hol = hols[n - 1];
+              const minor = s.panchang ? mk?.observances.filter((o) => !hol.some((h) => h.en === o.en)) ?? [] : [];
+              const isSel = sameDay(d, selected) || (!!d2 && sameDay(d2, selected));
+              const evs = byDay.get(n) ?? [];
+              const hj = s.hijri ? hijri(y, m + 1, n, s.hijriAdjust) : null;
+              const note = hol[0] ? holidayName(hol[0], lang) : minor[0] ? (lang === 'ta' || s.tamilDate ? minor[0].ta : minor[0].en) : '';
+              const hol2 = d2 ? hols[d2.getDate() - 1] : [];
+              return (
+                <Pressable
+                  key={c}
+                  onPress={() => onPressDay(d, sameDay(d, selected))}
+                  style={[styles.box, isSel && { borderColor: frame, borderWidth: 1.5 }]}
+                  accessibilityLabel={`${fmtDayHeader(d)}${note ? ', ' + note : ''}, ${evs.length} events`}
+                >
+                  {tint}
+                  {isSel && <View style={[StyleSheet.absoluteFill, { backgroundColor: frame, opacity: 0.12 }]} />}
+                  {hol[0] && (
+                    <View style={styles.sticker}>
+                      <Sticker emoji={hol[0].emoji} size={wide ? 26 : 17} dark={t.dark} seed={n} />
+                    </View>
+                  )}
+                  {s.panchang && (mk?.tithi === 14 || mk?.tithi === 29) && (
+                    <View style={[styles.moon, { borderColor: pal.ink, backgroundColor: mk.tithi === 29 ? pal.ink : 'transparent' }]} />
+                  )}
+                  {d2 ? (
+                    // two days share the box, split corner to corner
+                    <View style={{ flex: 1 }}>
+                      <View style={[styles.split, { backgroundColor: pal.faint }]} />
+                      <View style={{ flex: 1, alignItems: 'flex-start', justifyContent: 'flex-start' }}>{dayFace(d, true)}</View>
+                      <Pressable onPress={() => onPressDay(d2, sameDay(d2, selected))} style={{ flex: 1, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
+                        {dayFace(d2, true)}
+                      </Pressable>
+                      {hol2[0] && (
+                        <View style={[styles.sticker, { top: undefined, right: undefined, left: 1, bottom: 1 }]}>
+                          <Sticker emoji={hol2[0].emoji} size={14} dark={t.dark} seed={d2.getDate()} />
+                        </View>
+                      )}
+                    </View>
+                  ) : (
+                    <>
+                      <View style={styles.numWrap}>{dayFace(d, false)}</View>
+                      {!!note && (
+                        <Text style={[styles.note, { color: hol[0]?.major ? pal.red : pal.faint }]} numberOfLines={wide ? 1 : 2} adjustsFontSizeToFit minimumFontScale={0.85}>{note}</Text>
+                      )}
+                      {wide && evs.slice(0, 2).map((e) => <CellEvent key={e.key} e={e} />)}
+                      <View style={styles.foot}>
+                        <Text style={[styles.small, { color: pal.faint }]}>{hj ? (lang === 'ar' ? arabicDigits(hj.day) : String(hj.day)) : ''}</Text>
+                        {!wide && evs.length > 0 && (
+                          <View style={styles.dots}>
+                            {evs.slice(0, 3).map((e) => <View key={e.key} style={[styles.dot, { backgroundColor: e.color }]} />)}
+                          </View>
+                        )}
+                        <Text style={[styles.small, { color: pal.faint, textAlign: 'right' }]}>{s.tamilDate && mk ? String(mk.tamilDay) : ''}</Text>
+                      </View>
+                    </>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const uniq = (a: string[]) => [...new Set(a)];
 
 /** One line inside a tablet month cell: tinted pill for all-day, dot + title for timed. */
 function CellEvent({ e }: { e: EventItem }) {
@@ -186,7 +301,7 @@ export function EventRow({ e, day, onPress }: { e: EventItem; day: Date; onPress
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         {e.allDay ? (
-          <Text style={[styles.rowTime, { color: t.secondary }]}>all-day</Text>
+          <Text style={[styles.rowTime, { color: t.secondary }]}>{tr('all-day')}</Text>
         ) : (
           <>
             <Text style={[styles.rowTime, { color: t.label }]}>{startsToday ? fmtTime(e.start) : 'cont.'}</Text>
@@ -199,22 +314,34 @@ export function EventRow({ e, day, onPress }: { e: EventItem; day: Date; onPress
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 34, fontWeight: '800', letterSpacing: 0.3, paddingHorizontal: 20, marginTop: 4, marginBottom: 10 },
-  weekHeader: { flexDirection: 'row', paddingHorizontal: 8, marginBottom: 4 },
-  weekLetter: { flex: 1, textAlign: 'center', fontSize: 13, fontWeight: '600' },
-  week: { flexDirection: 'row', paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  cell: { flex: 1, alignItems: 'center', paddingTop: 5, height: 54 },
-  dayCircle: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  dayNum: { fontSize: 19 },
-  dots: { flexDirection: 'row', gap: 3, marginTop: 4, height: 6 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  wideCell: { flex: 1, paddingTop: 4, paddingHorizontal: 4, borderLeftWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  dayCircleWide: { width: 30, height: 30, borderRadius: 15, alignSelf: 'center', marginBottom: 4 },
-  cellPill: { borderRadius: 5, paddingHorizontal: 5, height: 17, justifyContent: 'center', marginBottom: 1 },
-  cellLine: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 17, paddingHorizontal: 2, marginBottom: 1 },
-  cellDot: { width: 7, height: 7, borderRadius: 4 },
-  cellText: { fontSize: 12, fontWeight: '600' },
-  more: { fontSize: 11, fontWeight: '600', paddingHorizontal: 4, height: 17, lineHeight: 17 },
+  pad: { marginHorizontal: 10 },
+  sheet: { padding: 8, paddingTop: 10, borderBottomLeftRadius: 1.5, borderBottomRightRadius: 1.5, overflow: 'hidden' },
+  title: { fontFamily: SERIF, fontSize: 30, fontWeight: '300', letterSpacing: 3, textAlign: 'center' },
+  titleNote: { fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 1 },
+  heads: { flexDirection: 'row', gap: 2, marginTop: 6 },
+  head: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 3, paddingHorizontal: 1, overflow: 'hidden' },
+  headText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  headSub: { color: '#fff', fontSize: 9, fontWeight: '700' },
+  grid: { gap: 2, marginTop: 2 },
+  week: { flexDirection: 'row', gap: 2 },
+  box: { flex: 1, paddingHorizontal: 2, paddingTop: 1, overflow: 'hidden', borderColor: 'transparent', borderWidth: 1.5 },
+  sticker: { position: 'absolute', top: 1, right: 1, zIndex: 2 },
+  note: { fontSize: 8.5, fontWeight: '700', textAlign: 'center', lineHeight: 9.5 },
+  moon: { position: 'absolute', top: 3, left: 3, width: 7, height: 7, borderRadius: 4, borderWidth: 1 },
+  numWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  numRing: { minWidth: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderColor: 'transparent', borderWidth: 2 },
+  numRingSmall: { minWidth: 24, height: 24, borderRadius: 12, borderWidth: 1.5 },
+  num: { fontFamily: SERIF, fontSize: 25, fontWeight: '700' },
+  numSmall: { fontSize: 15 },
+  split: { position: 'absolute', left: '50%', top: '-20%', width: StyleSheet.hairlineWidth * 2, height: '140%', transform: [{ rotate: '45deg' }], opacity: 0.6 },
+  foot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 12 },
+  small: { fontSize: 9.5, fontWeight: '800', minWidth: 10 },
+  dots: { flexDirection: 'row', gap: 2 },
+  dot: { width: 4, height: 4, borderRadius: 2 },
+  cellPill: { borderRadius: 4, paddingHorizontal: 4, height: 15, justifyContent: 'center', marginBottom: 1 },
+  cellLine: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 15, paddingHorizontal: 1, marginBottom: 1 },
+  cellDot: { width: 6, height: 6, borderRadius: 3 },
+  cellText: { fontSize: 10, fontWeight: '600' },
   sidePanel: { width: 380, borderLeftWidth: StyleSheet.hairlineWidth },
   listWrap: { flex: 1, borderTopWidth: StyleSheet.hairlineWidth, marginTop: 2 },
   listHeader: { fontSize: 15, fontWeight: '600', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6 },

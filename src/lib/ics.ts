@@ -97,7 +97,7 @@ export const escapeText = (v: string) =>
 
 // Time zones: convert a wall-clock time in an IANA zone to an instant using Intl.
 const fmtCache: Record<string, Intl.DateTimeFormat | null> = {};
-function tzOffsetMs(utcMs: number, tz: string): number | null {
+export function tzOffsetMs(utcMs: number, tz: string): number | null {
   try {
     let f = fmtCache[tz];
     if (f === undefined) {
@@ -118,7 +118,7 @@ function tzOffsetMs(utcMs: number, tz: string): number | null {
   }
 }
 
-function zonedToDate(y: number, mo: number, d: number, h: number, mi: number, s: number, tz: string): Date {
+export function zonedToDate(y: number, mo: number, d: number, h: number, mi: number, s: number, tz: string): Date {
   const guess = Date.UTC(y, mo - 1, d, h, mi, s);
   const off1 = tzOffsetMs(guess, tz);
   if (off1 === null) return new Date(y, mo - 1, d, h, mi, s);

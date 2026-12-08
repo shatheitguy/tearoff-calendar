@@ -7,6 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { GlassButton, IconButton } from '../ui/Glass';
 import { useStore } from '../store';
+import { tr } from '../i18n';
+import { useOverlay } from '../overlay';
 
 export function TopBar({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
@@ -16,7 +18,7 @@ export function TopBar({ children }: { children: React.ReactNode }) {
 export function BackCapsule({ title, onPress }: { title: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <GlassButton onPress={onPress} accessibilityLabel={`Back to ${title}`} style={{ paddingLeft: 10 }}>
+    <GlassButton onPress={onPress} accessibilityLabel={title} style={{ paddingLeft: 10 }}>
       <Ionicons name="chevron-back" size={22} color={t.accent} />
       <Text style={{ color: t.accent, fontSize: 17, fontWeight: '600' }}>{title}</Text>
     </GlassButton>
@@ -28,22 +30,26 @@ export function BottomBar({ onToday, onCalendars }: { onToday: () => void; onCal
   const insets = useSafeAreaInsets();
   const { syncing, syncAll, accounts } = useStore();
   const hasError = accounts.some((a) => a.error);
+  const openSettings = useOverlay();
   return (
     <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-      <GlassButton onPress={onToday} accessibilityLabel="Today">
-        <Text style={{ color: t.label, fontSize: 17, fontWeight: '600' }}>Today</Text>
+      <GlassButton onPress={onToday} accessibilityLabel={tr('Today')}>
+        <Text style={{ color: t.label, fontSize: 17, fontWeight: '600' }}>{tr('Today')}</Text>
       </GlassButton>
-      <GlassButton onPress={onCalendars} accessibilityLabel="Calendars">
-        <Text style={{ color: t.label, fontSize: 17, fontWeight: '600' }}>Calendars</Text>
+      <GlassButton onPress={onCalendars} accessibilityLabel={tr('Calendars')}>
+        <Text style={{ color: t.label, fontSize: 17, fontWeight: '600' }}>{tr('Calendars')}</Text>
         {hasError && <View style={[styles.badge, { backgroundColor: t.accent }]} />}
       </GlassButton>
-      {syncing ? (
-        <GlassButton style={{ width: 44, paddingHorizontal: 0 }} accessibilityLabel="Syncing">
-          <ActivityIndicator color={t.label} />
-        </GlassButton>
-      ) : (
-        <IconButton name="refresh" label="Sync now" onPress={syncAll} />
-      )}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <IconButton name="settings-outline" label={tr('Settings')} onPress={openSettings} />
+        {syncing ? (
+          <GlassButton style={{ width: 44, paddingHorizontal: 0 }} accessibilityLabel={tr('Syncing')}>
+            <ActivityIndicator color={t.label} />
+          </GlassButton>
+        ) : (
+          <IconButton name="refresh" label={tr('Sync now')} onPress={syncAll} />
+        )}
+      </View>
     </View>
   );
 }

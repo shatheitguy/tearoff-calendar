@@ -14,10 +14,17 @@ import * as Notifications from 'expo-notifications';
 import { EventItem, useStore } from './store';
 import { DAY_MS } from './lib/dates';
 import { planReminders, PlannedReminder, REMINDER_DAYS } from './lib/reminderPlan';
+import { useSettings } from './settings';
+import { autoMethod, PRAYERS, prayerTimes } from './lib/prayer';
+import { tr } from './i18n';
 
 export { REMINDER_DAYS };
 
 const CHANNEL = 'event-reminders';
+const PRAYER_CHANNEL = 'prayer-times';
+const PRAYER_PREFIX = 'prayer:';
+const PRAYER_DAYS = 7;
+const isPrayer = (id: string) => id.startsWith(PRAYER_PREFIX);
 const LONGEST_LEAD_DAYS = 8; // longest alert offered is 1 week (+9 AM rule for all-day)
 
 export const remindersSupported = Platform.OS !== 'web';
@@ -50,7 +57,7 @@ async function sync(planned: PlannedReminder[]) {
       enableVibrate: true,
     });
   }
-  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  const pending = (await Notifications.getAllScheduledNotificationsAsync()).filter((n) => !isPrayer(n.identifier));
   const want = new Map(planned.map((p) => [p.id, p]));
   // Only touch what changed: cancel stale ones, add missing ones.
   await Promise.all(pending.filter((n) => !want.has(n.identifier)).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
@@ -76,10 +83,7 @@ export function useReminders(onOpen: (e: EventItem) => void) {
     if (!remindersSupported || !store.ready) return;
     const timer = setTimeout(async () => {
       try {
-        if (!store.remindersEnabled) {
-          await Notifications.cancelAllScheduledNotificationsAsync();
-          return;
-        }
+        if (!store.remindersEnabled) return sync([]);
         const accountKind = new Map(store.calendars.map((c) => [c.id, store.accounts.find((a) => a.id === c.accountId)?.kind]));
         const include = (e: EventItem) => Platform.OS === 'android' || accountKind.get(e.calendarId) === 'local';
         const now = Date.now();
@@ -116,4 +120,84 @@ export function useReminders(onOpen: (e: EventItem) => void) {
       .find((e) => e.href === data.href && e.instanceTime === t);
     if (match) onOpen(match);
   }, [lastResponse, store.ready, store.version]);
+}
+
+/**
+ * Daily prayer-time notifications (Settings → Islamic). Times come from AlAdhan for the
+ * page's city, in that city's time zone, for the next PRAYER_DAYS days. Kept apart from
+ * event reminders by the "prayer:" id prefix and their own Android channel.
+ */
+/** Redraw the home-screen widget after settings change (no-op when none is placed). */
+function refreshWidget() {
+  if (Platform.OS !== 'android') return;
+  const { requestWidgetUpdate } = require('react-native-android-widget');
+  const { PRAYER_WIDGET, renderPrayerWidget } = require('./widget/PrayerWidget');
+  requestWidgetUpdate({ widgetName: PRAYER_WIDGET, renderWidget: (info: any) => renderPrayerWidget(info), widgetNotFound: () => {} }).catch(() => {});
+}
+
+export function usePrayerNotifications() {
+  const { settings, city, ready } = useSettings();
+  const on = ready && settings.prayer && settings.prayerNotify;
+  const method = settings.prayerMethod === 'auto' ? autoMethod(city.country) : settings.prayerMethod;
+  const lang = settings.language;
+
+  useEffect(() => {
+    if (!remindersSupported || !ready) return;
+    refreshWidget();
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const pending = (await Notifications.getAllScheduledNotificationsAsync()).filter((n) => isPrayer(n.identifier));
+        if (!on) {
+          await Promise.all(pending.map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
+          return;
+        }
+        if (!(await ensurePermission(true))) return;
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync(PRAYER_CHANNEL, {
+            name: tr('Prayer times'),
+            description: tr('A notification at each prayer time'),
+            importance: Notifications.AndroidImportance.HIGH,
+            enableVibrate: true,
+          });
+        }
+        const now = Date.now();
+        const planned: { id: string; at: Date; title: string; body: string }[] = [];
+        for (let i = 0; i < PRAYER_DAYS; i++) {
+          // Civil date in the city's own zone, so Dubai times follow Dubai's calendar day.
+          const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: city.tz }).format(new Date(now + i * DAY_MS)).split('-').map(Number);
+          const day = await prayerTimes(city, method, settings.asrSchool, y, m, d);
+          if (!day) continue;
+          for (const p of PRAYERS) {
+            const at = day[p];
+            if (at.getTime() <= now) continue;
+            planned.push({
+              id: `${PRAYER_PREFIX}${city.id}:${method}:${settings.asrSchool}:${lang}:${p}:${at.getTime()}`,
+              at,
+              title: tr(p),
+              body: tr('It is time for {p}', { p: tr(p) }) + ' · ' + tr(city.name),
+            });
+          }
+        }
+        if (cancelled) return;
+        const want = new Set(planned.map((p) => p.id));
+        await Promise.all(pending.filter((n) => !want.has(n.identifier)).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
+        const have = new Set(pending.map((n) => n.identifier));
+        for (const p of planned) {
+          if (have.has(p.id)) continue;
+          await Notifications.scheduleNotificationAsync({
+            identifier: p.id,
+            content: { title: p.title, body: p.body, sound: true },
+            trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: p.at, channelId: PRAYER_CHANNEL },
+          });
+        }
+      } catch (e) {
+        console.warn('Could not schedule prayer times', e);
+      }
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [ready, on, city.id, method, settings.asrSchool, lang]);
 }

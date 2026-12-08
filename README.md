@@ -1,17 +1,28 @@
 # Calender
 
-**Website:** <https://shatheitguy.github.io/calendar/> · **Download for Android:** [Calender.apk](https://github.com/shatheitguy/calendar/releases/latest/download/Calender.apk)
+**Website:** <https://shatheitguy.github.io/tearoff-calendar/> · **Download for Android:** [Calender.apk](https://github.com/shatheitguy/tearoff-calendar/releases/latest/download/Calender.apk)
 
-A calendar app for **iPhone, Android phones and tablets** that looks like Apple's Calendar in iOS 26/27 (Liquid Glass) and **syncs both ways with iCloud Calendar**.
+A paper calendar for **Android phones, tablets and iPhone**: a daily tear-off pad and a printed wall month on paper that follows light and dark mode and your phone's accent colour. Tear today's page off, stick yesterday back, and keep it **in sync both ways with iCloud Calendar**.
 
+- **Tear it off**: pull down from any corner and the page folds and tears under your finger. Let go slowly and it settles back; flick and it rips. Swipe up and yesterday's page unfolds back on, crumpled
+- **A real pad**: twin-wire binding, perforated top, a block of pages that gets thinner towards the end of the year, and a cardboard back
+- **Month sheet** like a wall calendar: soft watercolour tiles in your accent colour, black numbers (white in dark mode), red Sundays and holidays
+- **Festival stickers** on Eid, Ramadan, Deepavali, Pongal, Christmas, national days and more, printed red where they're a public holiday in your region
+- **1 January** gets its own gold page
+- **Automatic time zone** from the phone, re-checked when you travel, or pick a city
 - Year, month and day views; swipe between months, weeks and days
-- Floating glass toolbars: real Liquid Glass on iOS 26+, a matching blurred translucent style on Android and older iOS
+- Floating toolbars: Liquid Glass on iOS 26+, a matching blurred translucent style on Android and older iOS
 - Create, edit and delete events: all-day, repeating (daily, weekly, monthly, yearly), location, URL, notes; pick which calendar
 - Delete a single instance of a repeating event or the whole series
 - iCloud sync over CalDAV: the same calendars as your iPhone, iPad and Mac. Syncs on launch, when the app opens, every 5 minutes, and on pull-to-refresh
 - Edits made somewhere else are detected (ETags), so the app never silently overwrites another device's changes
 - **Reminders**: set an alert on any event ("15 minutes before", "1 day before (9 AM)"…). On Android the app shows a notification for every alert, including alerts you set on your iPhone or Mac. Tap a notification to open the event
 - **Tablets**: the month grid shows event titles in each day, the selected day's events appear in a side panel in landscape, sheets open as centered cards, and the app rotates
+- **Holidays with emoji** for everyone: national days for your city's country (🇦🇪 Flag Day, National Day; 🇮🇳 Republic and Independence Day; Gulf, Sri Lanka, Singapore, Malaysia, US, UK and more), Eid and other Islamic days (Umm al-Qura), Deepavali, Pongal, Vinayagar Chathurthi, Christmas, Easter
+- **Optional extras** (off by default, in Settings): Tamil date, Tamil panchangam (tithi, nakshatra, yoga, karanam, Rahu kalam… computed on the phone with Thirukanitha astronomy), Hijri date, and daily prayer times with notifications
+- **Prayer times** from [AlAdhan](https://aladhan.com) (free, open source). The calculation method follows the city: Dubai uses the UAE method, India Karachi, and so on. Only the city's coordinates are sent
+- **Prayer times widget** for the Android home screen. It follows the system theme, and the next prayer is in red
+- Language follows the phone (English, தமிழ், العربية) and can be changed in Settings; colours follow the system accent (Material You on Android 12+)
 - Works offline from a local cache, has an "On My Phone" calendar, follows light/dark mode
 
 ## Run it
@@ -73,6 +84,12 @@ Apple requires an app-specific password for third-party calendar apps; your regu
 | `src/store.tsx` | Accounts, calendars, offline cache, sync loop, writes |
 | `src/reminders.ts`, `src/lib/reminderPlan.ts` | Schedules event alerts as local notifications |
 | `src/ui/Glass.tsx` | Liquid Glass primitives and fallbacks |
+| `src/ui/Paper.tsx`, `src/ui/TearPad.tsx` | Paper colours, grain, twin-wire binding; the tear-off pad gesture and animation |
+| `src/screens/DailyPage.tsx` | Daily tear-off sheet |
+| `src/lib/astro.ts`, `src/lib/panchang.ts` | Sun/Moon positions (Meeus), sunrise/sunset, Tamil date and panchangam |
+| `src/lib/hijri.ts`, `src/lib/holidays.ts` | Hijri (Umm al-Qura) dates; national days and festivals with emoji |
+| `src/lib/prayer.ts`, `src/widget/*` | AlAdhan prayer times (cached per month) and the Android home-screen widget |
+| `src/i18n.ts`, `src/settings.tsx` | English / Tamil / Arabic text; saved settings |
 | `src/ui/layout.ts` | Phone / tablet / landscape-tablet size classes |
 | `src/screens/*` | Year, month and day views, event detail and editor, calendars/iCloud sheet |
 | `website/`, `.github/workflows/pages.yml` | Landing page; GitHub Actions publishes it with the web build of the app (at `/app/`) to GitHub Pages on every push |
@@ -87,3 +104,6 @@ Apple requires an app-specific password for third-party calendar apps; your regu
 - The editor sets one alert per event. Events with two alerts from other devices keep both unless you change the alert.
 - Repeating events are expanded in the phone's time zone. If the event's time zone has different daylight-saving rules, an instance can be an hour off near DST changes.
 - Custom repeat rules from other devices are shown and kept, but the editor only creates simple ones.
+- Panchangam times use Thirukanitha (Drik) astronomy. Printed Tamil calendars that use the Vakya method can differ by about an hour for tithi and nakshatra end times, and occasionally by a day for Thai 1 / Pongal.
+- Lunar festival dates (Deepavali, Vinayagar Chathurthi) and Islamic days are calculated, not announced; local moon-sighting can move Eid by a day. Use the Hijri adjustment in Settings if your country differs.
+- Prayer notifications are scheduled 7 days ahead whenever the app opens.

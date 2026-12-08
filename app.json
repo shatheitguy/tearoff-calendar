@@ -41,7 +41,25 @@
         }
       ],
       "expo-font",
-      "./plugins/withShortCmakePaths"
+      "./plugins/withShortCmakePaths",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "PrayerTimes",
+              "label": "Prayer times",
+              "description": "Today's prayer times for your city",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
     ]
   }
 }
