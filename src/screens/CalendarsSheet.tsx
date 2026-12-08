@@ -164,7 +164,7 @@ function AddICloud({ onBack }: { onBack: () => void }) {
             {[
               'Open account.apple.com and sign in.',
               'Go to Sign-In and Security → App-Specific Passwords.',
-              'Create one named "Calendar" and paste it above.',
+              'Create one named "Calender" and paste it above.',
             ].map((s, i) => (
               <Text key={i} style={{ color: t.label, fontSize: 15, lineHeight: 21 }}>{i + 1}. {s}</Text>
             ))}

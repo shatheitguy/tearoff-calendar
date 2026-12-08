@@ -407,7 +407,7 @@ const serialize = (lines: string[]) => lines.map(fold).join('\r\n') + '\r\n';
 
 export function buildIcs(uid: string, d: EventDraft): string {
   return serialize([
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calendar//EN', 'CALSCALE:GREGORIAN',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calender//EN', 'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT', `UID:${uid}`, `CREATED:${fmtUtc(new Date())}`, ...draftLines(d, 0),
     ...(d.alert != null ? alarmLines(d.alert) : []),
     'END:VEVENT', 'END:VCALENDAR',

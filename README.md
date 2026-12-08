@@ -1,6 +1,6 @@
-# Calendar
+# Calender
 
-**Website:** <https://shatheitguy.github.io/calendar/> · **Download for Android:** [Calendar.apk](https://github.com/shatheitguy/calendar/releases/latest/download/Calendar.apk)
+**Website:** <https://shatheitguy.github.io/calendar/> · **Download for Android:** [Calender.apk](https://github.com/shatheitguy/calendar/releases/latest/download/Calender.apk)
 
 A calendar app for **iPhone, Android phones and tablets** that looks like Apple's Calendar in iOS 26/27 (Liquid Glass) and **syncs both ways with iCloud Calendar**.
 
@@ -35,7 +35,7 @@ npx eas-cli@latest build --platform android --profile preview
 npx eas-cli@latest build --platform ios
 ```
 
-The app ID is `com.shatheitguy.calendar` (`bundleIdentifier` and `package` in `app.json`).
+The app ID is `com.calender.shatheitguy` (`bundleIdentifier` and `package` in `app.json`).
 
 ## Build the Android APK on Windows
 

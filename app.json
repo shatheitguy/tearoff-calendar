@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "Calendar",
-    "slug": "calendar",
+    "name": "Calender",
+    "slug": "calender",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.shatheitguy.calendar",
+      "bundleIdentifier": "com.calender.shatheitguy",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -21,7 +21,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.shatheitguy.calendar",
+      "package": "com.calender.shatheitguy",
       "permissions": [
         "android.permission.USE_EXACT_ALARM",
         "android.permission.SCHEDULE_EXACT_ALARM",
