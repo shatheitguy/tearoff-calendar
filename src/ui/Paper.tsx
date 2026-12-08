@@ -23,10 +23,11 @@ export function paperPalette(dark: boolean) {
         board: '#2E2922', boardEdge: '#1A1713',
       }
     : {
-        paper: '#FBF5E6', ink: '#2A241B', faint: 'rgba(42,36,27,0.74)', rule: 'rgba(42,36,27,0.22)',
-        blue: '#1F3A8A', red: '#B3122B', banner: '#B3122B', border: 'rgba(90,70,40,0.25)',
-        desk: '#ECE9E2', edge1: '#E2D8C1', edge2: '#F3ECDB', grain: 0.35,
-        board: '#8F7B5C', boardEdge: '#6E5D44',
+        // pure white paper on a white app, neutral black ink
+        paper: '#FFFFFF', ink: '#1A1A1A', faint: 'rgba(0,0,0,0.62)', rule: 'rgba(0,0,0,0.16)',
+        blue: '#1F3A8A', red: '#C8102E', banner: '#C8102E', border: 'rgba(0,0,0,0.14)',
+        desk: '#FFFFFF', edge1: '#E4E4E4', edge2: '#F5F5F5', grain: 0.12,
+        board: '#D6D6D6', boardEdge: '#BDBDBD',
       };
 }
 
@@ -53,7 +54,7 @@ export function PaperGrain({ dark }: { dark: boolean }) {
       {/* room light falls from above: the top of the sheet is a touch brighter */}
       <LinearGradient
         pointerEvents="none"
-        colors={dark ? ['rgba(255,245,225,0.06)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.18)'] : ['rgba(255,255,255,0.35)', 'rgba(255,255,255,0)', 'rgba(110,80,30,0.08)']}
+        colors={dark ? ['rgba(255,245,225,0.06)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.18)'] : ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.035)']}
         locations={[0, 0.45, 1]}
         style={styles.grain}
       />
@@ -82,7 +83,7 @@ export function Wall({ dark }: { dark: boolean }) {
   return (
     <LinearGradient
       pointerEvents="none"
-      colors={dark ? ['#1A1917', '#0B0B0A'] : ['#F1ECE2', '#D8D0C0']}
+      colors={dark ? ['#1A1917', '#0B0B0A'] : ['#FFFFFF', '#FFFFFF']}
       style={StyleSheet.absoluteFill}
     />
   );

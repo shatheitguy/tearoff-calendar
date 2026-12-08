@@ -392,7 +392,7 @@ export function TearPad({
                   marginRight: ((i * 53) % 4) * 0.35 + k * 1.2,
                   backgroundColor: i % 3 ? pal.edge2 : pal.edge1,
                   borderBottomWidth: 0.6,
-                  borderBottomColor: dark ? 'rgba(0,0,0,0.55)' : 'rgba(90,65,30,0.22)',
+                  borderBottomColor: dark ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.14)',
                   opacity: 1 - k * 0.2,
                 }}
               />
@@ -465,7 +465,7 @@ export function TearPad({
                     <LinearGradient
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 0 }}
-                      colors={dark ? ['rgba(0,0,0,0)', 'rgba(0,0,0,0.45)'] : ['rgba(80,55,20,0)', 'rgba(80,55,20,0.28)']}
+                      colors={dark ? ['rgba(0,0,0,0)', 'rgba(0,0,0,0.45)'] : ['rgba(0,0,0,0)', 'rgba(0,0,0,0.16)']}
                       style={abs}
                     />
                   </Animated.View>

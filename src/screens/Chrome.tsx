@@ -42,13 +42,15 @@ export function BottomBar({ onToday, onCalendars }: { onToday: () => void; onCal
       </GlassButton>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <IconButton name="settings-outline" label={tr('Settings')} onPress={openSettings} />
-        {syncing ? (
-          <GlassButton style={{ width: 44, paddingHorizontal: 0 }} accessibilityLabel={tr('Syncing')}>
-            <ActivityIndicator color={t.label} />
-          </GlassButton>
-        ) : (
-          <IconButton name="refresh" label={tr('Sync now')} onPress={syncAll} />
-        )}
+        {/* sync with iCloud: only when an account is connected */}
+        {accounts.some((a) => a.kind !== 'local') &&
+          (syncing ? (
+            <GlassButton style={{ width: 44, paddingHorizontal: 0 }} accessibilityLabel={tr('Syncing')}>
+              <ActivityIndicator color={t.label} />
+            </GlassButton>
+          ) : (
+            <IconButton name="refresh" label={tr('Sync now')} onPress={syncAll} />
+          ))}
       </View>
     </View>
   );
@@ -72,6 +74,7 @@ export function PageTransition({ k, dir, children, style }: { k: string; dir: nu
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 6, gap: 8 },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16 },
+  // above everything on the screen (the paper pad is raised): taps on the buttons always land here
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, zIndex: 50, elevation: 50 },
   badge: { width: 8, height: 8, borderRadius: 4, marginLeft: 4 },
 });
