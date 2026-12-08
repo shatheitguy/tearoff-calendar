@@ -113,6 +113,13 @@ export function TearPad({
   const start = useRef({ x: 0, y: 0 });
   const off = useRef({ x: 0, y: 0 }); // stick: where the previous sheet's corner starts (fully off the pad)
   const stickP = useRef(0); // stick progress 0 … 1
+  // stick: unit vector from the returning corner out to where it starts, and the finger travel
+  // (along the swipe) that brings it all the way back
+  const stickDir = useRef({ x: 0, y: 1, len: 400 });
+  const stickProgress = (dx: number, dy: number) => {
+    const { x, y, len } = stickDir.current;
+    return Math.min(1, Math.max(0, -(dx * x + dy * y) / len));
+  };
   const revReady = useRef(false);
   const stickDrag = (p: number) => {
     stickP.current = p;
@@ -124,18 +131,34 @@ export function TearPad({
    *  - everything else rips: the corner that folds is the one the finger pulls away from,
    *    so a downward swipe lifts a top corner (the side you touched), sideways lifts the far side.
    */
+  /** Swipes that go back a page: up, or left → right. Right → left (and down) tear the next one. */
+  const isBack = (dx: number, dy: number) => (dy < 0 && -dy >= Math.abs(dx) * 0.4) || (dx > 0 && dx >= Math.abs(dy) * 1.5);
   const decide = (dx: number, dy: number, force = false) => {
     const d = Math.hypot(dx, dy);
     if (d < DECIDE && !force) return false;
     if (d < 2) return false;
     const { w, h } = sz.current;
     const { x: x0, y: y0 } = start.current;
-    if (dy < 0 && -dy >= Math.abs(dx) * 0.4) {
-      // The rip played backwards: the previous sheet unfolds back onto the pad from a top corner,
-      // coming from the opposite side to the swipe (swipe up-right → its top-right corner returns).
-      corner.current = { x: Math.abs(dx) > d * 0.3 ? (dx > 0 ? w : 0) : x0 < w / 2 ? 0 : w, y: 0 };
-      const k = (Math.hypot(w, h) * 2.1) / d;
-      off.current = { x: -dx * k, y: -dy * k };
+    const up = dy < 0 && -dy >= Math.abs(dx) * 0.4;
+    if (up || isBack(dx, dy)) {
+      // The rip played backwards: the previous sheet unfolds back onto the pad.
+      //  - swipe up: from a top corner, on the side of the swipe (up-right → top-right returns);
+      //  - swipe left → right: its right corner comes back in from the left, the top one if you
+      //    grabbed the upper half of the page, the bottom one if you grabbed the lower half.
+      const C = up
+        ? { x: Math.abs(dx) > d * 0.3 ? (dx > 0 ? w : 0) : x0 < w / 2 ? 0 : w, y: 0 }
+        : { x: w, y: y0 < h / 2 ? 0 : h };
+      corner.current = C;
+      // Start the returning sheet just off the pad: its fold (halfway between the corner's start and
+      // the pad corner) sits on the far edge, so it moves from the very first pixel of the swipe
+      // instead of waiting off-screen and then jumping in.
+      const ux = -dx / d;
+      const uy = -dy / d;
+      const reach = Math.max(...[[0, 0], [w, 0], [0, h], [w, h]].map(([px, py]) => (px - C.x) * ux + (py - C.y) * uy));
+      const D = reach * 2 + 6;
+      off.current = { x: ux * D, y: uy * D };
+      // the fold crosses the pad a little faster than the finger moves, like the rip played back
+      stickDir.current = { x: ux, y: uy, len: reach * 0.8 };
       stickP.current = 0;
       revReady.current = false;
       mode.current = 'stick';
@@ -295,8 +318,15 @@ export function TearPad({
         sample(e);
         const g = moved(e);
         if (mode.current === 'wait' && !decide(g.dx, g.dy)) return;
+        const clearlyUp = g.dy < -DECIDE * 2 && -g.dy >= Math.abs(g.dx) * 0.7;
+        const clearlyRight = g.dx > DECIDE * 2 && g.dx >= Math.abs(g.dy) * 2.5;
+        if (mode.current === 'peel' && (clearlyUp || clearlyRight) && Math.hypot(g.dx, g.dy) < sz.current.w * 0.5) {
+          // A thumb arcs: the swipe started one way but is really going back a page: stick, don't rip.
+          drag.setValue({ x: 0, y: 0 });
+          decide(g.dx, g.dy, true);
+        }
         if (mode.current === 'stick') {
-          stickDrag(Math.min(1, Math.max(0, -g.dy / ((sz.current.h || 600) * 0.7))));
+          stickDrag(stickProgress(g.dx, g.dy));
           return;
         }
         if (mode.current === 'peel') drag.setValue({ x: g.dx, y: g.dy });
@@ -311,7 +341,7 @@ export function TearPad({
           return;
         }
         if (mode.current === 'stick') {
-          const now = Math.max(stickP.current, Math.min(1, -g.dy / (h * 0.7 || 420)));
+          const now = Math.max(stickP.current, stickProgress(g.dx, g.dy));
           const settle = () => {
             // wait for the reversed layers if the swipe was quicker than a render
             if (!revReady.current) {
@@ -321,15 +351,16 @@ export function TearPad({
           };
           settle();
           busy.current = true;
-          if (now > 0.5 || g.vy < -FLICK) {
+          const speed = -(g.vx * stickDir.current.x + g.vy * stickDir.current.y); // along the swipe
+          if (now > 0.45 || speed > FLICK) {
             // unfold the rest of the way and press it flat
-            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 380 * (1 - now) + 140, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
+            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 420 * (1 - now) + 160, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
               tap(Haptics.ImpactFeedbackStyle.Rigid);
               finish(-1);
             });
           } else {
             // not far enough: it folds away again
-            Animated.timing(drag, { toValue: off.current, duration: 300, easing: Easing.in(Easing.quad), useNativeDriver: false }).start(() => {
+            Animated.timing(drag, { toValue: off.current, duration: 200 + 260 * now, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => {
               busy.current = false;
               setRevKey(null);
             });
@@ -339,7 +370,8 @@ export function TearPad({
         const d = Math.hypot(g.dx, g.dy) || 1;
         const speed = (g.vx * g.dx + g.vy * g.dy) / d; // along the pull
         const pulledFar = d > diag * 1.1;
-        if (speed > FLICK || pulledFar) {
+        // a swipe up or to the right never tears the page off: those directions stick the last one back
+        if (!isBack(g.dx, g.dy) && (speed > FLICK || pulledFar)) {
           // rip: carry on in the same direction until the sheet is off the pad
           busy.current = true;
           tap(Haptics.ImpactFeedbackStyle.Medium);

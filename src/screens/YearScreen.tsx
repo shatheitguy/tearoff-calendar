@@ -2,17 +2,18 @@
 // Sundays and holidays in red, and each month's special days listed underneath with their emoji.
 // Tamil and Hijri lines follow the same settings as the daily page.
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { monthName, pname } from '../lib/pname';
-import { PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useTheme } from '../theme';
 import { MONTHS, sameDay, WEEKDAYS } from '../lib/dates';
 import { GlassGroup } from '../ui/Glass';
 import { useLayout } from '../ui/layout';
-import { BottomBar, PageTransition, TopBar, useOptions } from './Chrome';
+import { BottomBar, TopBar, useOptions } from './Chrome';
 import { loc, tr } from '../i18n';
 import { useSettings } from '../settings';
-import { Binding, inkBleed, PaperGrain, paperPalette, printInk, Wall } from '../ui/Paper';
+import { Binding, PaperGrain, paperPalette, printInk, Wall } from '../ui/Paper';
 import { holidaysOn, Holiday } from '../lib/holidays';
 import { monthMarks, tamilYearOn } from '../lib/panchang';
 import { arabicDigits, hijri, HIJRI_MONTHS } from '../lib/hijri';
@@ -20,52 +21,102 @@ import { arabicDigits, hijri, HIJRI_MONTHS } from '../lib/hijri';
 export function YearScreen(p: { year: number; onChangeYear: (delta: number) => void; onOpenMonth: (m: Date) => void; onToday: () => void; onCalendars: () => void; onAdd: () => void }) {
   const t = useTheme();
   const options = useOptions([]);
-  const L = useLayout();
-  const { settings: s, city, lang } = useSettings();
-  const pal = paperPalette(t.dark);
-  const { frame, band, bandText } = printInk(t.dark);
-  const monthW = L.split ? '16.66%' : L.wide ? '25%' : '33.33%';
-  const [dir, setDir] = useState(1);
-  const today = new Date();
-  const change = useRef((n: number) => {});
-  change.current = (n) => {
-    setDir(n);
-    p.onChangeYear(n);
+  const { width } = useWindowDimensions();
+  const W = width * 1.2; // how far a thrown card travels
+  const wRef = useRef(W);
+  wRef.current = W;
+
+  // A deck of year cards. `pos` is where the deck stands, counted in cards from the year it opened
+  // on (it only ever moves, it never jumps back), so swapping which years are mounted never needs a
+  // reset frame. Each card works out its own place from pos:
+  //   rel in (0, 1]:  thrown off to the left (an earlier year, coming back in on top)
+  //   rel = 0:        the card on top
+  //   rel in [-1, 0): waiting underneath, a little smaller and faded (the next year)
+  const anchor = useRef(p.year).current;
+  const pos = useRef(new Animated.Value(p.year - anchor)).current;
+  const posNow = useRef(p.year - anchor);
+  const grip = useRef(new Animated.Value(1)).current; // 1: held in the top half, -1: in the bottom half
+  const busy = useRef(false);
+  const start = useRef(0);
+
+  // the year moved from outside (Today): jump there
+  useEffect(() => {
+    if (!busy.current && posNow.current !== p.year - anchor) {
+      posNow.current = p.year - anchor;
+      pos.setValue(posNow.current);
+    }
+  }, [p.year]);
+
+  const onChangeRef = useRef(p.onChangeYear);
+  onChangeRef.current = p.onChangeYear;
+  const openRef = useRef(p.onOpenMonth);
+  openRef.current = p.onOpenMonth;
+  const openMonth = useCallback((m: Date) => openRef.current(m), []);
+
+  const go = (d: -1 | 0 | 1, speed = 0) => {
+    const to = start.current + d;
+    busy.current = true;
+    if (d) Haptics.selectionAsync().catch(() => {});
+    const anim = d
+      ? Animated.timing(pos, { toValue: to, duration: Math.max(160, 300 - speed * 80), easing: Easing.out(Easing.cubic), useNativeDriver: true })
+      : Animated.spring(pos, { toValue: to, useNativeDriver: true, tension: 170, friction: 20 });
+    anim.start(() => {
+      posNow.current = to;
+      busy.current = false;
+      if (d) onChangeRef.current(d);
+    });
   };
+  const step = (d: -1 | 1) => {
+    if (busy.current) return;
+    start.current = posNow.current;
+    go(d);
+  };
+
+  const [box, setBox] = useState({ h: 0, card: 0 });
+  const boxRef = useRef(box);
+  const topY = useRef(0);
+  const deckRef = useRef<React.ComponentRef<typeof View>>(null);
+  boxRef.current = box;
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
-      onPanResponderRelease: (_, g) => Math.abs(g.dx) > 50 && change.current(g.dx < 0 ? 1 : -1),
+      onMoveShouldSetPanResponderCapture: (_, g) => !busy.current && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (_, g) => {
+        start.current = posNow.current;
+        // held below the card's middle, it tilts the other way
+        grip.setValue(g.y0 > topY.current + (boxRef.current.card * scaleRef.current) / 2 ? -1 : 1);
+      },
+      // the card under the finger moves exactly with it
+      onPanResponderMove: (_, g) => pos.setValue(Math.max(start.current - 1, Math.min(start.current + 1, start.current - g.dx / wRef.current))),
+      onPanResponderRelease: (_, g) => {
+        const far = Math.abs(g.dx) > wRef.current * 0.22;
+        const flick = Math.abs(g.vx) > 0.35 && Math.sign(g.vx) === Math.sign(g.dx);
+        go(g.dx !== 0 && (far || flick) ? (g.dx < 0 ? 1 : -1) : 0, Math.abs(g.vx));
+      },
+      onPanResponderTerminate: () => go(0),
     }),
   ).current;
 
-  const y = p.year;
-  // Every special day of the year, per month (index 0 = Jan), as [day, holidays].
-  const hols = useMemo(
-    () =>
-      Array.from({ length: 12 }, (_, m) => {
-        const days = new Date(y, m + 1, 0).getDate();
-        const out: [number, Holiday[]][] = [];
-        for (let d = 1; d <= days; d++) {
-          const h = holidaysOn(y, m + 1, d, city, s.hijriAdjust);
-          if (h.length) out.push([d, h]);
-        }
-        return out;
-      }),
-    [y, city.id, s.hijriAdjust],
-  );
-  const tamilYears = s.tamilDate ? [...new Set([pname(tamilYearOn(y, 1, 1, city)), pname(tamilYearOn(y, 12, 31, city))])].join(' / ') : '';
-  const hijriYears = s.hijri ? [...new Set([hijri(y, 1, 1, s.hijriAdjust).year, hijri(y, 12, 31, s.hijriAdjust).year])].map((n) => (lang === 'ar' ? arabicDigits(n) : n)).join(' – ') + ' ' + tr('AH') : '';
-  const heads = WEEKDAYS.map((w, i) => (lang === 'en' ? w[0] : lang === 'hi' || lang === 'ml' ? loc().letters[i] : w.slice(0, lang === 'ar' ? 2 : 1)));
+  // fit the whole card on screen: no scrolling
+  const scale = box.h && box.card ? Math.min(1, box.h / box.card) : 1;
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
 
+  // the years either side are drawn just after this one is on screen, so the view opens at once
+  const [both, setBoth] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setBoth(true), 350);
+    return () => clearTimeout(id);
+  }, []);
+  const years = both ? [p.year + 1, p.year, p.year - 1] : [p.year]; // drawn bottom to top: earlier years lie on top
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <Wall dark={t.dark} />
       <TopBar>
         <GlassGroup
           items={[
-            { icon: 'chevron-back', label: tr('Previous year'), onPress: () => change.current(-1) },
-            { icon: 'chevron-forward', label: tr('Next year'), onPress: () => change.current(1) },
+            { icon: 'chevron-back', label: tr('Previous year'), onPress: () => step(-1) },
+            { icon: 'chevron-forward', label: tr('Next year'), onPress: () => step(1) },
           ]}
         />
         <GlassGroup
@@ -76,85 +127,165 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
         />
       </TopBar>
       {options.menu}
-      <ScrollView contentContainerStyle={{ paddingBottom: 110, paddingHorizontal: 10, paddingTop: 14 }} {...pan.panHandlers}>
-        <PageTransition k={String(y)} dir={dir}>
-          <View style={styles.shadow}>
-            <Binding dark={t.dark} rings={[0.2, 0.5, 0.8]} />
-            <View style={[styles.frame, { borderColor: frame, backgroundColor: pal.paper }]}>
-              <PaperGrain dark={t.dark} />
-              <View style={[styles.frameInner, { borderColor: frame }]}>
-                <View style={[styles.band, { backgroundColor: band }]}>
-                  <Text style={[styles.bandYear, { color: bandText }, { color: bandText }]}>{y}</Text>
-                  <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                    {!!tamilYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{tr('{y} year', { y: tamilYears })}</Text>}
-                    {!!hijriYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1}>{hijriYears}</Text>}
-                  </View>
-                </View>
-
-                <View style={styles.grid}>
-                  {Array.from({ length: 12 }, (_, m) => {
-                    const first = new Date(y, m, 1);
-                    const days = new Date(y, m + 1, 0).getDate();
-                    const lead = first.getDay();
-                    const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
-                    while (cells.length < 42) cells.push(null);
-                    const redDays = new Set(hols[m].filter(([, h]) => h.some((x) => x.major)).map(([d]) => d));
-                    const marks = s.tamilDate ? monthMarks(y, m + 1, city) : null;
-                    const tamilSpan = marks ? [...new Set(marks.map((k) => monthName(k.tamilMonth)))].join(' - ') : '';
-                    const hijriSpan = s.hijri
-                      ? [...new Set([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => pname(HIJRI_MONTHS[h.month - 1])))].join(' - ')
-                      : '';
-                    return (
-                      <Pressable
-                        key={m}
-                        style={[styles.month, { width: monthW }]}
-                        onPress={() => p.onOpenMonth(first)}
-                        accessibilityLabel={MONTHS[m]}
-                      >
-                        <View style={[styles.monthBand, { backgroundColor: band }]}>
-                          <Text style={[styles.monthName, { color: bandText }, { color: bandText }]} numberOfLines={1}>{lang === 'en' ? MONTHS[m].toUpperCase() : MONTHS[m]}</Text>
-                        </View>
-                        {!!tamilSpan && <Text style={[styles.sub, { color: frame }]} numberOfLines={1} adjustsFontSizeToFit>{tamilSpan}</Text>}
-                        {!!hijriSpan && <Text style={[styles.sub, { color: pal.faint }]} numberOfLines={1} adjustsFontSizeToFit>{hijriSpan}</Text>}
-                        <View style={styles.row}>
-                          {heads.map((h, i) => (
-                            <Text key={i} style={[styles.head, { color: i === 0 ? pal.red : frame }]} numberOfLines={1}>{h}</Text>
-                          ))}
-                        </View>
-                        {[0, 1, 2, 3, 4, 5].map((r) => (
-                          <View key={r} style={styles.row}>
-                            {[0, 1, 2, 3, 4, 5, 6].map((c) => {
-                              const n = cells[r * 7 + c];
-                              const tod = n != null && sameDay(new Date(y, m, n), today);
-                              const red = c === 0 || (n != null && redDays.has(n));
-                              const color = red ? pal.red : pal.ink;
-                              return (
-                                <View key={c} style={[styles.cell, tod && { borderColor: pal.red, borderWidth: 1.5 }]}>
-                                  <Text style={[styles.num, L.wide && { fontSize: 12 }, inkBleed(color + '40'), { color }]}>{n ?? ''}</Text>
-                                </View>
-                              );
-                            })}
-                          </View>
-                        ))}
-                        {/* the month's special days, printed small */}
-                        <Text style={[styles.legend, { color: pal.faint }]} numberOfLines={L.wide ? 3 : 2}>
-                          {hols[m].map(([d, h]) => `${h[0].emoji}${d}`).join('  ')}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-          </View>
-        </PageTransition>
-      </ScrollView>
+      <View
+        style={{ flex: 1, marginTop: 10, marginBottom: 96, marginHorizontal: 10 }}
+        ref={deckRef}
+        onLayout={(e) => {
+          deckRef.current?.measureInWindow((_x: number, y: number) => (topY.current = y));
+          const h = e.nativeEvent.layout.height;
+          if (h !== box.h) setBox((b) => ({ ...b, h }));
+        }}
+        {...pan.panHandlers}
+      >
+        {/* hidden until measured, so it never shows unscaled for a frame */}
+        <View style={{ opacity: box.h && box.card ? 1 : 0, transform: [{ scale }], transformOrigin: 'top' }}>
+          {years.map((y) => {
+            const rel = Animated.add(pos, anchor - y);
+            const out = rel.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
+            const top = y === p.year;
+            return (
+              <Animated.View
+                key={y}
+                pointerEvents={top ? 'auto' : 'none'}
+                renderToHardwareTextureAndroid
+                onLayout={top ? (e) => {
+                  const card = e.nativeEvent.layout.height;
+                  if (card !== boxRef.current.card) setBox((b) => ({ ...b, card }));
+                } : undefined}
+                style={[
+                  top ? null : styles.stacked,
+                  {
+                    opacity: rel.interpolate({ inputRange: [-1, 0, 1, 1.02], outputRange: [0, 1, 1, 0], extrapolate: 'clamp' }),
+                    transform: [
+                      { translateX: out.interpolate({ inputRange: [0, 1], outputRange: [0, -W] }) },
+                      { translateY: out.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, -14, -20] }) },
+                      { rotate: Animated.multiply(out, grip).interpolate({ inputRange: [-1, 0, 1], outputRange: ['7deg', '0deg', '-7deg'] }) },
+                      { scale: rel.interpolate({ inputRange: [-1, 0], outputRange: [0.92, 1], extrapolate: 'clamp' }) },
+                    ],
+                  },
+                ]}
+              >
+                <YearSheet y={y} onOpenMonth={openMonth} />
+              </Animated.View>
+            );
+          })}
+        </View>
+      </View>
       <BottomBar onToday={p.onToday} onCalendars={p.onCalendars} />
     </View>
   );
 }
 
+/** Special days per year (and city), kept: they're the slow part of drawing a year. */
+const HOLS = new Map<string, [number, Holiday[]][][]>();
+
+/** One year printed on a card. */
+const YearSheet = React.memo(function YearSheet({ y, onOpenMonth }: { y: number; onOpenMonth: (m: Date) => void }) {
+  const t = useTheme();
+  const L = useLayout();
+  const { settings: s, city, lang } = useSettings();
+  const pal = paperPalette(t.dark);
+  const { frame, band, bandText } = printInk(t.dark);
+  const monthW = L.split ? '16.66%' : L.wide ? '25%' : '33.33%';
+  const today = new Date();
+  // Every special day of the year, per month (index 0 = Jan), as [day, holidays].
+  const hols = useMemo(() => {
+    const key = `${y}|${city.id}|${s.hijriAdjust}`;
+    const hit = HOLS.get(key);
+    if (hit) return hit;
+    const all =
+      Array.from({ length: 12 }, (_, m) => {
+        const days = new Date(y, m + 1, 0).getDate();
+        const out: [number, Holiday[]][] = [];
+        for (let d = 1; d <= days; d++) {
+          const h = holidaysOn(y, m + 1, d, city, s.hijriAdjust);
+          if (h.length) out.push([d, h]);
+        }
+        return out;
+      });
+    HOLS.set(key, all);
+    return all;
+  }, [y, city.id, s.hijriAdjust]);
+  const tamilYears = s.tamilDate ? [...new Set([pname(tamilYearOn(y, 1, 1, city)), pname(tamilYearOn(y, 12, 31, city))])].join(' / ') : '';
+  const hijriYears = s.hijri ? [...new Set([hijri(y, 1, 1, s.hijriAdjust).year, hijri(y, 12, 31, s.hijriAdjust).year])].map((n) => (lang === 'ar' ? arabicDigits(n) : n)).join(' – ') + ' ' + tr('AH') : '';
+  const heads = WEEKDAYS.map((w, i) => (lang === 'en' ? w[0] : lang === 'hi' || lang === 'ml' ? loc().letters[i] : w.slice(0, lang === 'ar' ? 2 : 1)));
+
+  return (
+      <View style={styles.shadow}>
+        <Binding dark={t.dark} rings={[0.2, 0.5, 0.8]} />
+        <View style={[styles.frame, { borderColor: frame, backgroundColor: pal.paper }]}>
+          <PaperGrain dark={t.dark} />
+          <View style={[styles.frameInner, { borderColor: frame }]}>
+            <View style={[styles.band, { backgroundColor: band }]}>
+              <Text style={[styles.bandYear, { color: bandText }, { color: bandText }]}>{y}</Text>
+              <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                {!!tamilYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1} adjustsFontSizeToFit>{tr('{y} year', { y: tamilYears })}</Text>}
+                {!!hijriYears && <Text style={[styles.bandNote, { color: bandText }, { color: bandText }]} numberOfLines={1}>{hijriYears}</Text>}
+              </View>
+            </View>
+
+            <View style={styles.grid}>
+              {Array.from({ length: 12 }, (_, m) => {
+                const first = new Date(y, m, 1);
+                const days = new Date(y, m + 1, 0).getDate();
+                const lead = first.getDay();
+                const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+                while (cells.length < 42) cells.push(null);
+                const redDays = new Set(hols[m].filter(([, h]) => h.some((x) => x.major)).map(([d]) => d));
+                const marks = s.tamilDate ? monthMarks(y, m + 1, city) : null;
+                const tamilSpan = marks ? [...new Set(marks.map((k) => monthName(k.tamilMonth)))].join(' - ') : '';
+                const hijriSpan = s.hijri
+                  ? [...new Set([hijri(y, m + 1, 1, s.hijriAdjust), hijri(y, m + 1, days, s.hijriAdjust)].map((h) => pname(HIJRI_MONTHS[h.month - 1])))].join(' - ')
+                  : '';
+                return (
+                  <Pressable
+                    key={m}
+                    style={[styles.month, { width: monthW }]}
+                    onPress={() => onOpenMonth(first)}
+                    accessibilityLabel={MONTHS[m]}
+                  >
+                    <View style={[styles.monthBand, { backgroundColor: band }]}>
+                      <Text style={[styles.monthName, { color: bandText }, { color: bandText }]} numberOfLines={1}>{lang === 'en' ? MONTHS[m].toUpperCase() : MONTHS[m]}</Text>
+                    </View>
+                    {!!tamilSpan && <Text style={[styles.sub, { color: frame }]} numberOfLines={1} adjustsFontSizeToFit>{tamilSpan}</Text>}
+                    {!!hijriSpan && <Text style={[styles.sub, { color: pal.faint }]} numberOfLines={1} adjustsFontSizeToFit>{hijriSpan}</Text>}
+                    <View style={styles.row}>
+                      {heads.map((h, i) => (
+                        <Text key={i} style={[styles.head, { color: i === 0 ? pal.red : frame }]} numberOfLines={1}>{h}</Text>
+                      ))}
+                    </View>
+                    {[0, 1, 2, 3, 4, 5].map((r) => (
+                      <View key={r} style={styles.row}>
+                        {[0, 1, 2, 3, 4, 5, 6].map((c) => {
+                          const n = cells[r * 7 + c];
+                          const tod = n != null && sameDay(new Date(y, m, n), today);
+                          const red = c === 0 || (n != null && redDays.has(n));
+                          const color = red ? pal.red : pal.ink;
+                          if (!tod) return <Text key={c} style={[styles.day, L.wide && { fontSize: 12 }, { color }]}>{n ?? ''}</Text>;
+                          return (
+                            <View key={c} style={[styles.cell, { borderColor: pal.red }]}>
+                              <Text style={[styles.num, L.wide && { fontSize: 12 }, { color }]}>{n}</Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ))}
+                    {/* the month's special days, printed small */}
+                    <Text style={[styles.legend, { color: pal.faint }]} numberOfLines={L.wide ? 3 : 2}>
+                      {hols[m].map(([d, h]) => `${h[0].emoji}${d}`).join('  ')}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </View>
+  );
+});
+
 const styles = StyleSheet.create({
+  stacked: { position: 'absolute', top: 0, left: 0, right: 0 },
   shadow: { shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, marginBottom: 12 },
   frame: { borderWidth: 4, padding: 2, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, overflow: 'hidden' },
   frameInner: { borderWidth: 1, borderStyle: 'dashed' },
@@ -170,5 +301,6 @@ const styles = StyleSheet.create({
   head: { flex: 1, fontSize: 7, fontWeight: '900', textAlign: 'center', marginTop: 2 },
   cell: { flex: 1, aspectRatio: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 99, borderColor: 'transparent', borderWidth: 1.5 },
   num: { fontSize: 9, fontWeight: '800' },
+  day: { flex: 1, aspectRatio: 1, fontSize: 9, fontWeight: '800', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   legend: { fontSize: 7, lineHeight: 10, marginTop: 2, minHeight: 20 },
 });

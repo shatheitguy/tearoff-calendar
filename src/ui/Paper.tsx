@@ -50,6 +50,8 @@ export function printInk(dark: boolean): { frame: string; band: string; bandText
 export function PaperGrain({ dark }: { dark: boolean }) {
   return (
     <>
+      {/* inset 0 on every side, no width/height: Android sizes a percentage inside the sheet's padding,
+          which left a bare strip down the right side and along the bottom */}
       <Image source={GRAIN} resizeMode="repeat" style={[styles.grain, { opacity: paperPalette(dark).grain }]} />
       {/* room light falls from above: the top of the sheet is a touch brighter */}
       <LinearGradient
@@ -58,25 +60,6 @@ export function PaperGrain({ dark }: { dark: boolean }) {
         locations={[0, 0.45, 1]}
         style={styles.grain}
       />
-      {/* dark paper only (white paper stays clean): aged edges, and a slight curl at the bottom */}
-      {dark && (
-        <LinearGradient
-          pointerEvents="none"
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.25)']}
-          locations={[0, 0.07, 0.93, 1]}
-          style={styles.grain}
-        />
-      )}
-      {dark && (
-        <LinearGradient
-          pointerEvents="none"
-          colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.28)', 'rgba(255,240,210,0.06)']}
-          locations={[0, 0.85, 1]}
-          style={styles.curl}
-        />
-      )}
     </>
   );
 }
@@ -127,6 +110,5 @@ export function Binding({ dark }: { dark: boolean; rings?: number[] }) {
 const styles = StyleSheet.create({
   binding: { height: 22, marginTop: 8, marginBottom: -12, zIndex: 10, elevation: 10 },
   loop: { position: 'absolute', top: 0, width: LOOP_W, height: 22 },
-  grain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
-  curl: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 34 },
+  grain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
 });
