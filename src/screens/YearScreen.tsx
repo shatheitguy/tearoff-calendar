@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { monthName, pname } from '../lib/pname';
 import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { tick } from '../ui/haptic';
 import { useTheme } from '../theme';
 import { MONTHS, sameDay, WEEKDAYS } from '../lib/dates';
 import { GlassGroup } from '../ui/Glass';
@@ -56,7 +56,7 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   const go = (d: -1 | 0 | 1, speed = 0) => {
     const to = start.current + d;
     busy.current = true;
-    if (d) Haptics.selectionAsync().catch(() => {});
+    if (d) tick();
     const anim = d
       ? Animated.timing(pos, { toValue: to, duration: Math.max(160, 300 - speed * 80), easing: Easing.out(Easing.cubic), useNativeDriver: true })
       : Animated.spring(pos, { toValue: to, useNativeDriver: true, tension: 170, friction: 20 });

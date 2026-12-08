@@ -13,7 +13,7 @@
 
 import React, { ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, PanResponder, Platform, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { tick } from './haptic';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Binding, PaperGrain, paperPalette, tearLine } from './Paper';
 
@@ -21,16 +21,13 @@ const CRUMPLE = require('../../assets/crumple.png');
 const TORN = require('../../assets/torn-edge.png');
 const TORN_SHADOW = require('../../assets/torn-shadow.png');
 const native = Platform.OS !== 'web';
-const tap = (style: Haptics.ImpactFeedbackStyle) => {
-  if (native) Haptics.impactAsync(style).catch(() => {});
-};
 const V = (v: number) => new Animated.Value(v, { useNativeDriver: native });
 const deg = (a: Animated.Value) => a.interpolate({ inputRange: [-3600, 3600], outputRange: ['-3600deg', '3600deg'] });
 const FLICK = 0.55; // px/ms: faster than this along the pull rips the sheet
 
 type Mode = 'none' | 'wait' | 'peel' | 'stick';
 const BLOCK = 16; // px of page block under the top sheet when the whole year is still to come
-const DECIDE = 10; // px of travel before the direction is locked in
+const DECIDE = 6; // px of travel before the direction is locked in
 
 /**
  * Parts of a sheet that are not for tearing (the events list on the daily page) mark a touch
@@ -304,12 +301,15 @@ export function TearPad({
         trail.current = [];
         return false;
       },
-      onMoveShouldSetPanResponder: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 8),
-      onMoveShouldSetPanResponderCapture: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 12),
+      onMoveShouldSetPanResponder: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 6),
+      onMoveShouldSetPanResponderCapture: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 8),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
         // Don't guess yet: the first real movement decides (and then locks) what this gesture is.
         start.current = { x: touch0.current.x - padPos.current.x, y: touch0.current.y - padPos.current.y };
+        // a gesture whose end never arrived left a sheet half-way: lay it flat before starting again
+        if (mode.current === 'stick') setRevKey(null);
+        if (mode.current !== 'none') drag.setValue({ x: 0, y: 0 });
         mode.current = 'wait';
         sample(e);
         measure(); // keep the pad position fresh for the next touch (the pad can scroll)
@@ -353,9 +353,9 @@ export function TearPad({
           busy.current = true;
           const speed = -(g.vx * stickDir.current.x + g.vy * stickDir.current.y); // along the swipe
           if (now > 0.45 || speed > FLICK) {
-            // unfold the rest of the way and press it flat
-            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 420 * (1 - now) + 160, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
-              tap(Haptics.ImpactFeedbackStyle.Rigid);
+            // unfold the rest of the way and press it flat; the tick goes with the release, not after
+            tick();
+            Animated.timing(drag, { toValue: { x: 0, y: 0 }, duration: 320 * (1 - now) + 140, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(() => {
               finish(-1);
             });
           } else {
@@ -374,11 +374,11 @@ export function TearPad({
         if (!isBack(g.dx, g.dy) && (speed > FLICK || pulledFar)) {
           // rip: carry on in the same direction until the sheet is off the pad
           busy.current = true;
-          tap(Haptics.ImpactFeedbackStyle.Medium);
+          tick();
           const k = (diag * 2.3) / d;
           Animated.timing(drag, {
             toValue: { x: g.dx * k, y: g.dy * k },
-            duration: Math.max(220, 520 - speed * 120),
+            duration: Math.max(200, 420 - speed * 120),
             easing: Easing.out(Easing.quad),
             useNativeDriver: false,
           }).start(({ finished }) => (finished ? finish(1) : (busy.current = false)));
@@ -464,8 +464,14 @@ export function TearPad({
 
         {/* next sheet waits underneath; it also gives the pad its height when not filling */}
         <View style={[fill ? abs : null, styles.clip]} renderToHardwareTextureAndroid>
-          {render(rev ? 0 : 1, H)}
-          {crumple(rev ? 0 : 1)}
+          {/* Every sheet a swipe can need is built ahead and only shown or hidden: building one
+              while the finger is moving stalled the start of the swipe. */}
+          {render(1, H)}
+          {crumple(1)}
+          <View pointerEvents="none" style={[abs, { backgroundColor: pal.paper, opacity: rev ? 1 : 0 }]}>
+            {render(0, H)}
+            {crumple(0)}
+          </View>
           <Animated.View pointerEvents="none" style={[styles.cast, { opacity: a.cast }]} />
         </View>
 
@@ -498,8 +504,15 @@ export function TearPad({
                 shouldRasterizeIOS
                 style={{ position: 'absolute', left: L / 2 - W / 2, top: L / 2 - H / 2, width: W, height: H, transform: [{ translateX: a.pageX }, { rotate: deg(a.pageRot) }] }}
               >
-                {render(rev ? -1 : 0, H)}
-                {crumple(rev ? -1 : 0)}
+                {/* The page you touched stays mounted even while sticking: if the view under the finger
+                    went away mid-swipe, Android would drop the rest of the gesture (the lift too) and
+                    leave the returning sheet stuck halfway. The previous sheet is laid over it instead. */}
+                {render(0, H)}
+                {crumple(0)}
+                <View pointerEvents={rev ? 'auto' : 'none'} style={[abs, { backgroundColor: pal.paper, opacity: rev ? 1 : 0 }]}>
+                  {render(-1, H)}
+                  {crumple(-1)}
+                </View>
               </Animated.View>
               {/* the folded part: back of the paper, mirrored across the fold */}
               <Animated.View
