@@ -112,8 +112,11 @@ export function YearScreen(p: { year: number; onChangeYear: (delta: number) => v
   const pan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponderCapture: () => {
+        // Touched while a card is still flying: it lands now, and this touch is the next swipe, so the
+        // deck takes it at once (landing redraws the cards, and a swipe that waited for that was lost).
+        const flying = pending.current !== null;
         hurry();
-        return false;
+        return flying;
       },
       onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
       onPanResponderTerminationRequest: () => false,
@@ -312,7 +315,7 @@ const YearSheet = React.memo(function YearSheet({ y, onOpenMonth }: { y: number;
                         const todayRow = col.findIndex((n) => n != null && sameDay(new Date(y, m, n), today));
                         return (
                           <View key={c} style={{ flex: 1 }}>
-                            {todayRow >= 0 && <View style={[styles.ring, { top: todayRow * lh + (lh - ring) / 2, width: ring, height: ring, marginLeft: -ring / 2, borderColor: pal.red }]} />}
+                            {todayRow >= 0 && <View style={[styles.ring, { top: todayRow * lh + (lh - ring) / 2, width: ring, height: ring, marginLeft: -ring / 2, borderColor: frame }]} />}
                             <Text style={[styles.col, { fontSize: fs, lineHeight: lh, color: c === 0 ? pal.red : pal.ink }]}>
                               {col.map((n, r) => (
                                 <Text key={r} style={n != null && c !== 0 && redDays.has(n) ? { color: pal.red } : null}>

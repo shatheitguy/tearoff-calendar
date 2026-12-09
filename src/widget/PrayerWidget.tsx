@@ -21,7 +21,7 @@ export const PRAYER_WIDGET = 'PrayerTimes';
 type Hex = `#${string}`;
 interface Ink { paper: Hex; ink: Hex; faint: Hex; red: Hex; blue: Hex; rule: Hex; band: Hex }
 const LIGHT: Ink = { paper: '#FFFFFF', ink: '#1A1A1A', faint: '#6B6B6B', red: '#C8102E', blue: '#1F3A8A', rule: '#E4E4E4', band: '#2B2B2B' };
-const DARK: Ink = { paper: '#1F1D1A', ink: '#ECE5D6', faint: '#9C9483', red: '#FF6B6B', blue: '#9DB4FF', rule: '#38342E', band: '#2A2622' };
+const DARK: Ink = { paper: '#000000', ink: '#F2F2F2', faint: '#9A9A9A', red: '#FF6B6B', blue: '#9DB4FF', rule: '#2A2A2A', band: '#1C1C1C' };
 
 export interface PrayerWidgetData {
   city: City;

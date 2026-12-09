@@ -248,7 +248,7 @@ function PageBody({ date, height, width, onOpenEvent }: { date: Date; height: nu
                 {`${h.emoji}  ${pname(h)}`}
               </Text>
             ))}
-            {isToday && <Text style={[styles.today, { color: red }]}>{tr('Today')}</Text>}
+            {isToday && <Text style={[styles.today, { color: blue }]}>{tr('Today')}</Text>}
           </View>
           <View style={{ alignItems: 'center', width: 96 }}>
             <Moon date={data.sunrise ?? date} size={62} dark={dark} />

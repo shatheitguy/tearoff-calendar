@@ -159,8 +159,9 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay, onLongPressDay }: 
 
   // Plain printed tiles: the paper shows through as thin gutters between them, each tile just a
   // whisper of ink darker. Days from other months are greyed a little more, as printers do.
-  const tileOn = t.dark ? 0.05 : 0.035;
-  const tileOff = t.dark ? 0.1 : 0.07;
+  // On black paper the empty tiles are the faintest, so they don't show up as grey boxes.
+  const tileOn = t.dark ? 0.06 : 0.035;
+  const tileOff = t.dark ? 0.025 : 0.07;
 
   const dayFace = (d: Date, second: boolean) => {
     const n = d.getDate();
@@ -170,7 +171,7 @@ function MonthSheetBody({ anchor, selected, wide, onPressDay, onLongPressDay }: 
     const color = red ? pal.red : pal.ink; // black numbers (white in dark), red Sundays and holidays
     const isToday = sameDay(d, today);
     return (
-      <View style={[styles.numRing, second ? styles.numRingSmall : wide && styles.numRingWide, isToday && { borderColor: pal.red, transform: [{ rotate: '-8deg' }] }]}>
+      <View style={[styles.numRing, second ? styles.numRingSmall : wide && styles.numRingWide, isToday && { borderColor: frame, transform: [{ rotate: '-8deg' }] }]}>
         <Text style={[styles.num, second && styles.numSmall, wide && !second && styles.numWide, { color }]}>{n}</Text>
       </View>
     );

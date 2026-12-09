@@ -371,6 +371,11 @@ export function TearPad({
         touch0.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
         held.current = true;
         trail.current = [];
+        // Touched while a page is still turning (or the next one isn't drawn yet): this touch is a
+        // quick next swipe, so the pad takes it at once. Completing the turn redraws the page, which
+        // keeps the app busy for a moment, and meanwhile a scroll view around the pad would take a
+        // vertical swipe for itself: the swipe up was lost. (Taps don't reach the page mid-turn anyway.)
+        const claim = turning.current !== 0 || stale.current;
         // Swiping again before the last page has gone: that turn completes now, so quick swipes
         // each turn a page instead of the second one being lost.
         if (turning.current) {
@@ -381,7 +386,7 @@ export function TearPad({
           a.fade.setValue(0); // the sheet that was going is hidden until the next page is drawn
           drag.setValue({ x: 0, y: 0 });
         }
-        return false;
+        return claim;
       },
       onMoveShouldSetPanResponder: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 6),
       onMoveShouldSetPanResponderCapture: (e) => !busy.current && !guard.current && e.nativeEvent.touches.length <= 1 && far(e, 8),
@@ -632,7 +637,7 @@ export function TearPad({
                 <Image source={TORN} resizeMode="repeat" style={[styles.flapTear, { tintColor: pal.paper }]} />
                 <View style={[styles.flapBody, { backgroundColor: pal.paper }]}>
                 <PaperGrain dark={dark} />
-                <View style={[abs, { backgroundColor: dark ? 'rgba(255,245,225,0.05)' : 'rgba(255,255,255,0.35)' }]} />
+                <View style={[abs, { backgroundColor: dark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.35)' }]} />
                 {/* shading that hugs the fold, turned back to the fold's direction */}
                 <Animated.View style={{ position: 'absolute', left: W / 2 - L, top: H / 2 - L, width: 2 * L, height: 2 * L, transform: [{ rotate: deg(a.foldRot) }] }}>
                   <Animated.View style={{ position: 'absolute', left: L - 60, top: 0, bottom: 0, width: 60, transform: [{ translateX: a.foldX }] }}>
@@ -672,7 +677,8 @@ export function TearPad({
 function Shield({ ctl }: { ctl: React.MutableRefObject<((on: boolean) => void) | null> }) {
   const [on, setOn] = useState(false);
   ctl.current = setOn;
-  return <View pointerEvents={on ? 'auto' : 'none'} style={StyleSheet.absoluteFill} collapsable={false} />;
+  // above the sheets (they sit at zIndex 2), or the touch would still land on the page itself
+  return <View pointerEvents={on ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { zIndex: 4 }]} collapsable={false} />;
 }
 
 const styles = StyleSheet.create({

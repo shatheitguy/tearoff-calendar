@@ -17,10 +17,11 @@ const PITCH = 15; // loop to loop, so there is a clear gap of paper between them
 export function paperPalette(dark: boolean) {
   return dark
     ? {
-        paper: '#1F1D1A', ink: '#ECE5D6', faint: 'rgba(236,229,214,0.74)', rule: 'rgba(236,229,214,0.18)',
-        blue: '#9DB4FF', red: '#FF6B6B', banner: '#A3202F', border: 'rgba(255,240,210,0.12)',
-        desk: '#0B0B0C', edge1: '#1A1815', edge2: '#24211D', grain: 0.9,
-        board: '#2E2922', boardEdge: '#1A1713',
+        // pure black paper on a black app, neutral white ink (no warm grey)
+        paper: '#000000', ink: '#F2F2F2', faint: 'rgba(242,242,242,0.7)', rule: 'rgba(255,255,255,0.16)',
+        blue: '#9DB4FF', red: '#FF6B6B', banner: '#A3202F', border: 'rgba(255,255,255,0.14)',
+        desk: '#000000', edge1: '#141414', edge2: '#1C1C1C', grain: 0.22,
+        board: '#0E0E0E', boardEdge: '#2A2A2A',
       }
     : {
         // pure white paper on a white app, neutral black ink
@@ -40,10 +41,10 @@ export function printInk(dark: boolean): { frame: string; band: string; bandText
     const pc = (n: string) => PlatformColor(`@android:color/${n}`) as unknown as string;
     // Bands use the same shade as everything else (some phones' deep accent tones are a different hue);
     // in dark mode that shade is light, so the band's text is dark.
-    return dark ? { frame: pc('system_accent1_200'), band: pc('system_accent1_200'), bandText: '#1C1A17' } : { frame: pc('system_accent1_600'), band: pc('system_accent1_600'), bandText: '#FFFFFF' };
+    return dark ? { frame: pc('system_accent1_200'), band: pc('system_accent1_200'), bandText: '#000000' } : { frame: pc('system_accent1_600'), band: pc('system_accent1_600'), bandText: '#FFFFFF' };
   }
   // no user colour to read (iOS, web, Android before 12): the same system red the app's buttons use
-  return dark ? { frame: '#FF453A', band: '#FF453A', bandText: '#1C1A17' } : { frame: '#FF3B30', band: '#FF3B30', bandText: '#FFFFFF' };
+  return dark ? { frame: '#FF453A', band: '#FF453A', bandText: '#000000' } : { frame: '#FF3B30', band: '#FF3B30', bandText: '#FFFFFF' };
 }
 
 /** Paper fibres and a faint aged edge; put first inside a sheet with overflow hidden. */
@@ -56,7 +57,7 @@ export function PaperGrain({ dark }: { dark: boolean }) {
       {/* room light falls from above: the top of the sheet is a touch brighter */}
       <LinearGradient
         pointerEvents="none"
-        colors={dark ? ['rgba(255,245,225,0.06)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.18)'] : ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.035)']}
+        colors={dark ? ['rgba(255,255,255,0.025)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)'] : ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.035)']}
         locations={[0, 0.45, 1]}
         style={styles.grain}
       />
@@ -69,7 +70,7 @@ export function Wall({ dark }: { dark: boolean }) {
   return (
     <LinearGradient
       pointerEvents="none"
-      colors={dark ? ['#1A1917', '#0B0B0A'] : ['#FFFFFF', '#FFFFFF']}
+      colors={dark ? ['#000000', '#000000'] : ['#FFFFFF', '#FFFFFF']}
       style={StyleSheet.absoluteFill}
     />
   );
