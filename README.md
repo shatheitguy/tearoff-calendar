@@ -9,7 +9,7 @@
 
 A paper calendar for **Android phones, tablets and iPhone**: a daily tear-off pad and a printed wall month on paper that follows light and dark mode. Tear today's page off, stick yesterday back, add events, reminders, birthdays and notes, and keep it **in sync both ways with iCloud Calendar**.
 
-- **Tear it off**: pull down from any corner and the page folds and tears under your finger. Let go slowly and it settles back; flick and it rips. Swipe up and yesterday's page unfolds back on, crumpled
+- **Tear it off**: swipe right to left and the page folds from the corner and tears under your finger. Let go slowly and it settles back; flick and it rips. Swipe left to right and yesterday's page unfolds back on, crumpled. Up and down just fold the sheet
 - **A real pad**: twin-wire binding, perforated top, a block of pages that gets thinner towards the end of the year, and a cardboard back
 - **Month sheet** like a wall calendar: plain printed tiles, black numbers (white in dark mode), red Sundays and holidays. Double-tap a date to open its day; long-press it to add an event, reminder, birthday or note on it
 - **Festival stickers** on Eid, Ramadan, Deepavali, Pongal, Christmas, national days and more, printed red where they're a public holiday in your region

@@ -144,27 +144,25 @@ export function TearPad({
   };
   /**
    * Lock the gesture once the finger has travelled far enough:
-   *  - any upward swipe (straight up, or up from a bottom corner) sticks the previous sheet back;
-   *  - everything else rips: the corner that folds is the one the finger pulls away from,
-   *    so a downward swipe lifts a top corner (the side you touched), sideways lifts the far side.
+   *  - left → right sticks the previous sheet back;
+   *  - everything else folds a corner: the one the finger pulls away from, so a swipe to the left
+   *    lifts a right corner, up lifts a bottom one and down a top one.
+   * Only a swipe going left (straight, or up or down to the left) tears the page off; straight up
+   * or down just folds the sheet, and it settles back when let go.
    */
-  /** Swipes that go back a page: up, or left → right. Right → left (and down) tear the next one. */
-  const isBack = (dx: number, dy: number) => (dy < 0 && -dy >= Math.abs(dx) * 0.4) || (dx > 0 && dx >= Math.abs(dy) * 1.5);
+  const isBack = (dx: number, dy: number) => dx > 0 && dx >= Math.abs(dy) * 1.5;
+  const canRip = (dx: number, dy: number) => dx < 0 && -dx >= Math.abs(dy) * 0.5;
   const decide = (dx: number, dy: number, force = false) => {
     const d = Math.hypot(dx, dy);
     if (d < DECIDE && !force) return false;
     if (d < 2) return false;
     const { w, h } = sz.current;
     const { x: x0, y: y0 } = start.current;
-    const up = dy < 0 && -dy >= Math.abs(dx) * 0.4;
-    if (up || isBack(dx, dy)) {
+    if (isBack(dx, dy)) {
       // The rip played backwards: the previous sheet unfolds back onto the pad.
-      //  - swipe up: from a top corner, on the side of the swipe (up-right → top-right returns);
-      //  - swipe left → right: its right corner comes back in from the left, the top one if you
-      //    grabbed the upper half of the page, the bottom one if you grabbed the lower half.
-      const C = up
-        ? { x: Math.abs(dx) > d * 0.3 ? (dx > 0 ? w : 0) : x0 < w / 2 ? 0 : w, y: 0 }
-        : { x: w, y: y0 < h / 2 ? 0 : h };
+      // Its right corner comes back in from the left, the top one if you grabbed the upper half of
+      // the page, the bottom one if you grabbed the lower half.
+      const C = { x: w, y: y0 < h / 2 ? 0 : h };
       corner.current = C;
       // Start the returning sheet just off the pad: its fold (halfway between the corner's start and
       // the pad corner) sits on the far edge, so it moves from the very first pixel of the swipe
@@ -405,9 +403,8 @@ export function TearPad({
         sample(e);
         const g = moved(e);
         if (mode.current === 'wait' && !decide(g.dx, g.dy)) return;
-        const clearlyUp = g.dy < -DECIDE * 2 && -g.dy >= Math.abs(g.dx) * 0.7;
         const clearlyRight = g.dx > DECIDE * 2 && g.dx >= Math.abs(g.dy) * 2.5;
-        if (mode.current === 'peel' && (clearlyUp || clearlyRight) && Math.hypot(g.dx, g.dy) < sz.current.w * 0.5) {
+        if (mode.current === 'peel' && clearlyRight && Math.hypot(g.dx, g.dy) < sz.current.w * 0.5) {
           // A thumb arcs: the swipe started one way but is really going back a page: stick, don't rip.
           drag.setValue({ x: 0, y: 0 });
           decide(g.dx, g.dy, true);
@@ -475,8 +472,8 @@ export function TearPad({
     const d = Math.hypot(g.dx, g.dy) || 1;
     const speed = (g.vx * g.dx + g.vy * g.dy) / d; // along the pull
     const pulledFar = d > diag * 1.1;
-    // a swipe up or to the right never tears the page off: those directions stick the last one back
-    if (!isBack(g.dx, g.dy) && (speed > FLICK || pulledFar)) {
+    // only a swipe going left tears the page off; straight up or down just settles back
+    if (canRip(g.dx, g.dy) && (speed > FLICK || pulledFar)) {
       // rip: carry on in the same direction until the sheet is off the pad
       busy.current = true;
       tick();
@@ -637,6 +634,20 @@ export function TearPad({
                 <Image source={TORN} resizeMode="repeat" style={[styles.flapTear, { tintColor: pal.paper }]} />
                 <View style={[styles.flapBody, { backgroundColor: pal.paper }]}>
                 <PaperGrain dark={dark} />
+                {/* Thin paper: the print on the front shows faintly through the back, mirrored. The flap
+                    is the page turned 180° about the fold; flipping it top to bottom as well makes it a
+                    true reflection, so each line of ink sits right behind where it was printed. */}
+                <View
+                  pointerEvents="none"
+                  renderToHardwareTextureAndroid
+                  needsOffscreenAlphaCompositing
+                  style={{ position: 'absolute', top: 0, left: 0, width: W, height: H, opacity: dark ? 0.1 : 0.08, transform: [{ scaleY: -1 }] }}
+                >
+                  {render(0, H)}
+                  <View style={[abs, { backgroundColor: pal.paper, opacity: rev ? 1 : 0 }]}>
+                    {(warm || rev) && render(-1, H)}
+                  </View>
+                </View>
                 <View style={[abs, { backgroundColor: dark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.35)' }]} />
                 {/* shading that hugs the fold, turned back to the fold's direction */}
                 <Animated.View style={{ position: 'absolute', left: W / 2 - L, top: H / 2 - L, width: 2 * L, height: 2 * L, transform: [{ rotate: deg(a.foldRot) }] }}>
